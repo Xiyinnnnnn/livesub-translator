@@ -61,24 +61,21 @@ class SubtitleService : Service() {
     }
 
     private fun startPipeline() {
-        if (!RootCaptureClient.hasRoot()) {
-            Toast.makeText(this, getString(R.string.livesub_err_no_root), Toast.LENGTH_LONG).show()
-            stopSelf()
-            return
-        }
-
-        val models = ModelManager(this).checkModels()
-        if (!models.isComplete) {
-            Toast.makeText(this, getString(R.string.livesub_err_no_models), Toast.LENGTH_LONG).show()
-            stopSelf()
-            return
-        }
-
+        // 必须最先 startForeground：startForegroundService 后数秒内不调会被系统杀
+        // 实测：先做 su 探测再 startForeground → RemoteServiceException$ForegroundServiceDidNotStartInTimeException
         val notif = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
             startForeground(NOTIF_ID, notif)
+        }
+
+        val models = ModelManager(this).checkModels()
+        if (!models.isComplete) {
+            Toast.makeText(this, getString(R.string.livesub_err_no_models), Toast.LENGTH_LONG).show()
+            stopPipeline()
+            stopSelf()
+            return
         }
 
         isRunning = true

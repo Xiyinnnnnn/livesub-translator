@@ -44,14 +44,15 @@ class RootCaptureClient(
     /** 阻塞读帧；调用方放 IO 线程。 */
     fun start() {
         if (!running.compareAndSet(false, true)) return
-        if (!isRootAvailable()) {
-            Log.w(TAG, "无 root，退出")
-            running.set(false); return
-        }
         try {
             val server = LocalServerSocket(socketName)
             serverSocket = server
-            deployAndLaunchHelper()
+            // 有 root 自己拉 helper；无 root（KSU 未授权）则等外部（Termux）起的 helper 连进来
+            if (hasRoot()) {
+                deployAndLaunchHelper()
+            } else {
+                Log.w(TAG, "无 root，等待外部 helper 连接 socket=$socketName")
+            }
             val client = server.accept()
             clientSocket = client
             val decoder = PcmFrameDecoder(client.inputStream)
