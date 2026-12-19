@@ -82,8 +82,8 @@ class SubtitleService : Service() {
 
         val ui = SubtitleOverlay(
             context = this,
-            onTogglePause = { controller?.togglePause() },
-            onToggleLang = { lang -> controller?.setSourceLang(lang) }
+            onClose = { stopPipeline(); stopSelf() },
+            onLangChange = { lang -> controller?.setSourceLang(lang) }
         ).also {
             overlay = it
             it.show()
@@ -99,15 +99,33 @@ class SubtitleService : Service() {
             val engine = VadAsrEngine(models).also { vadAsr = it }
             val app = application as TranslatorApplication
             val translateFn: suspend (String, String, String) -> String = { text, src, dst ->
-                val catalog = app.catalogRepository.catalog.value
-                val from = catalog.languageByCode(src)
-                val to = catalog.languageByCode(dst)
-                if (from == null || to == null) {
-                    text
+                if (src == dst) {
+                    text  // 中文字幕：不翻译，识别文本直接上屏
                 } else {
-                    when (val r = app.translationService.translate(from, to, text)) {
-                        is TranslationResult.Success -> r.result.translated
-                        is TranslationResult.Error -> text
+                    val catalog = app.catalogRepository.catalog.value
+                    val from = catalog.languageByCode(src)
+                    val to = catalog.languageByCode(dst)
+                    if (from == null || to == null) {
+                        text
+                    } else {
+                        val direct = app.translationService.translate(from, to, text)
+                        if (direct is TranslationResult.Success) {
+                            direct.result.translated
+                        } else {
+                            // 直译缺失时走 xx -> en -> zh
+                            val en = catalog.languageByCode("en")
+                            if (en == null || src == "en") {
+                                text
+                            } else {
+                                val r1 = app.translationService.translate(from, en, text)
+                                if (r1 !is TranslationResult.Success) {
+                                    text
+                                } else {
+                                    val r2 = app.translationService.translate(en, to, r1.result.translated)
+                                    if (r2 is TranslationResult.Success) r2.result.translated else text
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -120,6 +138,7 @@ class SubtitleService : Service() {
                 }
             ).also {
                 controller = it
+                it.setSourceLang(ui.lang)
                 it.start(scope)
             }
 

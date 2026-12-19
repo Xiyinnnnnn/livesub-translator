@@ -55,9 +55,7 @@ def patch_manifest():
     p = UP / "app/src/main/AndroidManifest.xml"
     t = p.read_text()
 
-    # 去 INTERNET / CAMERA（直接删行；tools:node=remove 对同文件声明无效）
-    t, n1 = re.subn(r'[ \t]*<uses-permission android:name="android\.permission\.(INTERNET|CAMERA)"[^>]*/>\n', "", t)
-    print(f"[manifest] removed INTERNET/CAMERA lines: {n1}")
+    # 保留 INTERNET/CAMERA：用户要词典下载可用（之前删过导致下载不可用，已回退）
 
     # 加前端服务媒体播放权限
     if "FOREGROUND_SERVICE_MEDIA_PLAYBACK" not in t:
@@ -114,8 +112,23 @@ def patch_proguard():
     print("[proguard] sherpa keep added")
 
 
+def patch_settings_screen():
+    p = UP / "app/src/main/java/dev/davidv/translator/ui/screens/SettingsScreen.kt"
+    t = p.read_text()
+    if "LivesubSettingsCard" not in t:
+        anchor = "import dev.davidv.translator.ui.components.AppCard\n"
+        assert anchor in t, "AppCard import not found"
+        t = t.replace(anchor, anchor + "import dev.davidv.translator.livesub.ui.LivesubSettingsCard\n", 1)
+        marker = "      // General Settings Section\n"
+        assert marker in t, "General Settings marker not found"
+        t = t.replace(marker, "      LivesubSettingsCard()\n\n" + marker, 1)
+        p.write_text(t)
+    print("[settings] LivesubSettingsCard injected")
+
+
 copy_overlay()
 patch_gradle()
 patch_manifest()
 patch_proguard()
+patch_settings_screen()
 print("apply_overlay done")
