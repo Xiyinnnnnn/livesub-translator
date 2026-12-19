@@ -49,6 +49,9 @@ def patch_gradle():
         assert k == 1, "lint block not found"
     t, k = re.subn(r'applicationId = "dev\.davidv\.translator"', f'applicationId = "{APP_ID}"', t)
     assert k == 1, "applicationId not found"
+    # Shizuku api 13.1.5 要求 minSdk >= 24
+    t, k = re.subn(r"minSdk = 23\b", "minSdk = 24", t)
+    assert k == 1, "minSdk not found"
     p.write_text(t)
     print(f"[gradle] sherpa dep + lint off + applicationId={APP_ID}")
 
