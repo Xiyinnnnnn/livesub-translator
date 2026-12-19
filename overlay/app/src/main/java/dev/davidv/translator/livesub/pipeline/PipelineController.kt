@@ -1,5 +1,6 @@
 package dev.davidv.translator.livesub.pipeline
 
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -58,10 +59,12 @@ class PipelineController(
                 val raw = vadAsr.acceptSamples(chunk) ?: continue
                 val clean = TextFilter.clean(raw) ?: continue
                 if (clean == lastShown.getAndSet(clean)) continue
+                Log.i("LivesubPipeline", "ASR: $clean")
 
                 launch(Dispatchers.Default) {
                     val translated = runCatching { mtEngine.translate(clean, sourceLang, "zh") }
                         .getOrNull()?.takeIf { it.isNotBlank() } ?: clean
+                    Log.i("LivesubPipeline", "SUB: $clean => $translated")
                     onSubtitle(clean, translated)
                 }
             }
