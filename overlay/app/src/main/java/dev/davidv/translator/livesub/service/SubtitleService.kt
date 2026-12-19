@@ -1,0 +1,186 @@
+package dev.davidv.translator.livesub.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import dev.davidv.translator.R
+import dev.davidv.translator.TranslationResult
+import dev.davidv.translator.TranslatorApplication
+import dev.davidv.translator.livesub.capture.RootCaptureClient
+import dev.davidv.translator.livesub.model.ModelManager
+import dev.davidv.translator.livesub.pipeline.PipelineController
+import dev.davidv.translator.livesub.pipeline.SlimtMtEngine
+import dev.davidv.translator.livesub.pipeline.VadAsrEngine
+import dev.davidv.translator.livesub.ui.SubtitleOverlay
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+class SubtitleService : Service() {
+
+    companion object {
+        private const val TAG = "SubtitleService"
+        const val ACTION_START = "dev.davidv.translator.livesub.START"
+        const val ACTION_STOP = "dev.davidv.translator.livesub.STOP"
+        private const val CHANNEL_ID = "livesub_fg"
+        private const val NOTIF_ID = 3001
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var overlay: SubtitleOverlay? = null
+    private var controller: PipelineController? = null
+    private var captureClient: RootCaptureClient? = null
+    private var vadAsr: VadAsrEngine? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopPipeline()
+                stopSelf()
+            }
+            ACTION_START, null -> if (!isRunning) startPipeline()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startPipeline() {
+        if (!RootCaptureClient.hasRoot()) {
+            Toast.makeText(this, getString(R.string.livesub_err_no_root), Toast.LENGTH_LONG).show()
+            stopSelf()
+            return
+        }
+
+        val models = ModelManager(this).checkModels()
+        if (!models.isComplete) {
+            Toast.makeText(this, getString(R.string.livesub_err_no_models), Toast.LENGTH_LONG).show()
+            stopSelf()
+            return
+        }
+
+        val notif = buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        } else {
+            startForeground(NOTIF_ID, notif)
+        }
+
+        isRunning = true
+
+        val ui = SubtitleOverlay(
+            context = this,
+            onTogglePause = { controller?.togglePause() },
+            onToggleLang = { lang -> controller?.setSourceLang(lang) }
+        ).also {
+            overlay = it
+            it.show()
+            it.render("字幕已就绪（等待音频）", null)
+        }
+
+        // 模型加载 / 采音通道 accept 都会阻塞，放 IO 线程，避免 ANR
+        scope.launch(Dispatchers.IO) { initPipeline(models, ui) }
+    }
+
+    private fun initPipeline(models: ModelManager.ModelReport, ui: SubtitleOverlay) {
+        try {
+            val engine = VadAsrEngine(models).also { vadAsr = it }
+            val app = application as TranslatorApplication
+            val translateFn: suspend (String, String, String) -> String = { text, src, dst ->
+                val catalog = app.catalogRepository.catalog.value
+                val from = catalog.languageByCode(src)
+                val to = catalog.languageByCode(dst)
+                if (from == null || to == null) {
+                    text
+                } else {
+                    when (val r = app.translationService.translate(from, to, text)) {
+                        is TranslationResult.Success -> r.result.translated
+                        is TranslationResult.Error -> text
+                    }
+                }
+            }
+            val mtEngine = SlimtMtEngine(translateFn)
+            val pipe = PipelineController(
+                vadAsr = engine,
+                mtEngine = mtEngine,
+                onSubtitle = { source, translated ->
+                    ui.render(translated.ifBlank { source }, source)
+                }
+            ).also {
+                controller = it
+                it.start(scope)
+            }
+
+            captureClient = RootCaptureClient(
+                context = this,
+                onPcmFrame = { pcm -> pipe.offerPcm(pcm) }
+            ).also { client ->
+                scope.launch(Dispatchers.IO) { client.start() }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "初始化字幕管线失败", e)
+            ui.render("初始化失败：${e.message}", null)
+            stopPipeline()
+            stopSelf()
+        }
+    }
+
+    private fun stopPipeline() {
+        isRunning = false
+        captureClient?.stop()
+        captureClient = null
+        controller?.stop()
+        controller = null
+        vadAsr?.close()
+        vadAsr = null
+        overlay?.hide()
+        overlay = null
+    }
+
+    override fun onDestroy() {
+        stopPipeline()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun buildNotification(): Notification {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.livesub_channel_name),
+                NotificationManager.IMPORTANCE_LOW
+            )
+        )
+
+        val stopPi = PendingIntent.getService(
+            this,
+            3002,
+            Intent(this, SubtitleService::class.java).apply { action = ACTION_STOP },
+            PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(getString(R.string.tile_subtitle_label))
+            .setContentText(getString(R.string.livesub_running))
+            .setSmallIcon(R.drawable.ic_tile_subtitle)
+            .addAction(0, "停止", stopPi)
+            .setOngoing(true)
+            .build()
+    }
+}

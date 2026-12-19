@@ -1,0 +1,73 @@
+name: Build livesub APK (arm64, noAccessibility)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout overlay repo
+        uses: actions/checkout@v4
+
+      - name: Clone upstream offline-translator
+        run: git clone --depth 1 https://github.com/DavidVentura/offline-translator.git upstream
+
+      - name: Apply overlay
+        run: python3 apply_overlay.py upstream
+
+      - name: Download sherpa-onnx static AAR
+        run: |
+          mkdir -p upstream/app/libs
+          curl -fL --retry 3 -o upstream/app/libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar
+          ls -l upstream/app/libs
+
+      - name: Disk check
+        run: df -h /
+
+      - name: Compute image tag
+        id: img
+        working-directory: upstream
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "tag=ghcr.io/$OWNER/translator-build:$(sha256sum Dockerfile | cut -c1-12)" >> $GITHUB_OUTPUT
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull or build image
+        working-directory: upstream
+        run: |
+          TAG=${{ steps.img.outputs.tag }}
+          if ! docker pull "$TAG" 2>/dev/null; then
+            echo "Image missing, building..."
+            docker build -t "$TAG" .
+            docker push "$TAG"
+          fi
+
+      - name: Build APK
+        run: |
+          docker run --rm \
+            -v ${{ github.workspace }}/upstream:/build/build/dev.davidv.translator/ \
+            --user $(id -u):$(id -g) \
+            ${{ steps.img.outputs.tag }} \
+            ./gradlew assembleNoAccessibilityRelease -PtargetAbi=arm64-v8a --stacktrace
+
+      - name: Upload APK artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: livesub-arm64-apk
+          path: upstream/app/build/outputs/apk/**/*.apk
+          retention-days: 30
