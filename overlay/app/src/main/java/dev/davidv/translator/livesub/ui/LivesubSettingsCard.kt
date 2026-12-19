@@ -39,6 +39,7 @@ import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import rikka.shizuku.Shizuku
 
 /** 设置页里的“字幕”卡片：语言档位、透明度/字号、模型管理、采音授权（root / Shizuku）。 */
