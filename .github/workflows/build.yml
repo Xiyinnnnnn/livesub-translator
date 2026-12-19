@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   build:
@@ -32,36 +31,16 @@ jobs:
       - name: Disk check
         run: df -h /
 
-      - name: Compute image tag
-        id: img
+      - name: Build builder image (local only; GITHUB_TOKEN push to ghcr denied)
         working-directory: upstream
-        run: |
-          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          echo "tag=ghcr.io/$OWNER/livesub-translator:$(sha256sum Dockerfile | cut -c1-12)" >> $GITHUB_OUTPUT
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Pull or build image
-        working-directory: upstream
-        run: |
-          TAG=${{ steps.img.outputs.tag }}
-          if ! docker pull "$TAG" 2>/dev/null; then
-            echo "Image missing, building..."
-            docker build -t "$TAG" .
-            docker push "$TAG"
-          fi
+        run: docker build -t translator-build:ci .
 
       - name: Build APK
         run: |
           docker run --rm \
             -v ${{ github.workspace }}/upstream:/build/build/dev.davidv.translator/ \
             --user $(id -u):$(id -g) \
-            ${{ steps.img.outputs.tag }} \
+            translator-build:ci \
             ./gradlew assembleNoAccessibilityRelease -PtargetAbi=arm64-v8a --stacktrace
 
       - name: Upload APK artifact
