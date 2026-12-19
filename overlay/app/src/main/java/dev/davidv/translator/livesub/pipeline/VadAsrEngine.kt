@@ -2,10 +2,13 @@ package dev.davidv.translator.livesub.pipeline
 
 import dev.davidv.translator.BuildConfig
 import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OfflineDolphinModelConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineParaformerModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
+import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
@@ -51,9 +54,34 @@ class VadAsrEngine(
         )
         vad = Vad(assetManager = null, config = vadConfig)
 
-        val asrConfig = OfflineRecognizerConfig(
-            featConfig = FeatureConfig(sampleRate = sampleRate, featureDim = 80),
-            modelConfig = OfflineModelConfig(
+        val modelConfig = when (report.type) {
+            "paraformer" -> OfflineModelConfig(
+                paraformer = OfflineParaformerModelConfig(model = report.asrModelFile.absolutePath),
+                tokens = report.asrTokensFile.absolutePath,
+                numThreads = numThreads,
+                provider = "cpu",
+                debug = BuildConfig.DEBUG
+            )
+            "whisper" -> OfflineModelConfig(
+                whisper = OfflineWhisperModelConfig(
+                    encoder = report.asrEncoderFile!!.absolutePath,
+                    decoder = report.asrDecoderFile!!.absolutePath,
+                    language = "",
+                    task = "transcribe"
+                ),
+                tokens = report.asrTokensFile.absolutePath,
+                numThreads = numThreads,
+                provider = "cpu",
+                debug = BuildConfig.DEBUG
+            )
+            "dolphin" -> OfflineModelConfig(
+                dolphin = OfflineDolphinModelConfig(model = report.asrModelFile.absolutePath),
+                tokens = report.asrTokensFile.absolutePath,
+                numThreads = numThreads,
+                provider = "cpu",
+                debug = BuildConfig.DEBUG
+            )
+            else -> OfflineModelConfig(
                 senseVoice = OfflineSenseVoiceModelConfig(
                     model = report.asrModelFile.absolutePath,
                     language = "auto",
@@ -64,6 +92,10 @@ class VadAsrEngine(
                 provider = "cpu",
                 debug = BuildConfig.DEBUG
             )
+        }
+        val asrConfig = OfflineRecognizerConfig(
+            featConfig = FeatureConfig(sampleRate = sampleRate, featureDim = 80),
+            modelConfig = modelConfig
         )
         recognizer = OfflineRecognizer(assetManager = null, config = asrConfig)
     }

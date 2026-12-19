@@ -10,7 +10,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -18,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -29,31 +34,34 @@ import dev.davidv.translator.livesub.capture.RootCaptureClient
 import dev.davidv.translator.livesub.model.ModelManager
 import dev.davidv.translator.ui.components.AppCard
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
-import kotlin.math.roundToInt
 
-/** 设置页里的“字幕”卡片：语言档位、透明度/字号（与悬浮窗同一份 SharedPreferences）、字幕模型管理。 */
+/** 设置页里的“字幕”卡片：语言档位、透明度/字号、模型管理、采音授权（root / Shizuku）。 */
 @Composable
 fun LivesubSettingsCard() {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("livesub_ui", Context.MODE_PRIVATE) }
+    val manager = remember(context) { ModelManager(context) }
     var lang by remember { mutableStateOf(prefs.getString("lang", "en") ?: "en") }
     var alpha by remember { mutableStateOf(prefs.getInt("bg_alpha", 88)) }
     var font by remember { mutableStateOf(prefs.getInt("font_sp", 18)) }
     var refresh by remember { mutableStateOf(0) }
     var status by remember { mutableStateOf("") }
+    var showModels by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
-            val ok = importModels(context, uris)
+            val ok = importModels(context, manager, uris)
             status = if (ok) "已导入 ${uris.size} 个文件" else "有文件导入失败（检查文件名）"
             refresh++
         }
     }
-    val report = remember(refresh) { ModelManager(context).checkModels() }
+    val report = remember(refresh) { manager.checkModels() }
 
     AppCard(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -101,32 +109,22 @@ fun LivesubSettingsCard() {
             )
 
             Text(
-                text = "字幕模型管理",
+                text = "字幕模型",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Text("VAD (silero_vad.onnx): " + if (report.hasVad) "✓ 已安装" else "✗ 缺失")
-            Text("语音识别 (SenseVoice int8): " + if (report.hasAsr) "✓ 已安装" else "✗ 缺失")
-            Text(
-                text = "目录: ${report.root.absolutePath}",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { picker.launch(arrayOf("*/*")) }) {
-                    Text("导入模型文件")
-                }
-                TextButton(onClick = { refresh++ }) {
-                    Text("刷新")
-                }
+            val vadMark = if (report.hasVad) "✓" else "✗"
+            val asrMark = if (report.hasAsr) "✓" else "✗"
+            Text("当前模型: ${report.modelId} · VAD $vadMark · ASR $asrMark")
+            Text("目录: ${report.root.absolutePath}", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { showModels = true }) { Text("管理模型") }
+                TextButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("导入文件") }
+                TextButton(onClick = { refresh++ }) { Text("刷新") }
             }
             if (status.isNotBlank()) {
                 Text(status, style = MaterialTheme.typography.bodySmall)
             }
-            Text(
-                text = "支持 sherpa-onnx SenseVoice 模型文件：model.int8.onnx / tokens.txt / silero_vad.onnx（按文件名落位）",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
             Text(
                 text = "采音授权（root 或 Shizuku 二选一）",
@@ -155,13 +153,13 @@ fun LivesubSettingsCard() {
                 TextButton(onClick = {
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { RootCaptureClient.hasRoot() }
-                        rootStatus = if (ok) "root：已授权" else "root：未授权（KernelSU 弹窗里允许本应用后自动生效）"
+                        rootStatus = if (ok) "root：已授权" else "root：未授权（KernelSU 弹窗里允许本应用后生效）"
                     }
                 }) { Text("请求 root") }
                 TextButton(onClick = {
                     try {
                         when {
-                            !Shizuku.pingBinder() -> shizukuStatus = "Shizuku：未运行（先 adb/无线调试启动 Shizuku）"
+                            !Shizuku.pingBinder() -> shizukuStatus = "Shizuku：未运行（先用 adb/无线调试启动 Shizuku）"
                             Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED ->
                                 shizukuStatus = "Shizuku：已授权"
                             else -> {
@@ -180,12 +178,144 @@ fun LivesubSettingsCard() {
                 }) { Text("请求 Shizuku") }
             }
             Text(
-                text = "采音按 root → Shizuku 顺序自动选通道；Shizuku(adb 权限) 模式仍在验证，可能受 audioserver 限制",
+                text = "采音按 root → Shizuku 顺序自动选通道",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
+
+    if (showModels) {
+        ModelManagerDialog(manager, onDismiss = { showModels = false; refresh++ })
+    }
+}
+
+@Composable
+private fun ModelManagerDialog(manager: ModelManager, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableStateOf(0) }
+    val states = remember { mutableStateMapOf<String, String>() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("字幕模型管理") },
+        text = {
+            Column(modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                val vadOk = remember(tick) { manager.vadFile.isFile }
+                Text("Silero VAD（2.3 MB）: " + if (vadOk) "✓ 已安装" else "✗ 缺失")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!vadOk) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                states["vad"] = "下载中…"
+                                val ok = downloadOne(manager.vadDownload.url, manager.vadFile, manager.vadDownload.name) { msg -> states["vad"] = msg }
+                                states["vad"] = if (ok) "完成" else "失败"
+                                tick++
+                            }
+                        }) { Text("下载 VAD") }
+                    } else {
+                        TextButton(onClick = { manager.vadFile.delete(); tick++ }) { Text("删除 VAD") }
+                    }
+                    states["vad"]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+
+                for (c in ModelManager.CANDIDATES) {
+                    val dir = manager.dirOf(c.id)
+                    val installed = remember(tick) { c.files.all { File(dir, it.name).isFile } }
+                    val selected = remember(tick) { manager.selectedId == c.id }
+                    Text(
+                        text = c.title + (if (selected) "（当前）" else ""),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(c.subtitle, style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        when {
+                            installed -> {
+                                if (!selected) {
+                                    TextButton(onClick = { manager.selectedId = c.id; tick++ }) { Text("设为当前") }
+                                }
+                                TextButton(onClick = { dir.deleteRecursively(); tick++ }) { Text("删除") }
+                            }
+                            states[c.id] != "下载中…" -> {
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        states[c.id] = "下载中…"
+                                        val ok = downloadCandidate(manager, c) { msg -> states[c.id] = msg }
+                                        states[c.id] = if (ok) "完成" else "失败"
+                                        tick++
+                                    }
+                                }) { Text("下载") }
+                            }
+                        }
+                        states[c.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+                Text(
+                    "模型来自 hf-mirror.com 的 sherpa-onnx 官方 ONNX 仓库；下完点“设为当前”即切换。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
+}
+
+private suspend fun downloadOne(
+    url: String,
+    dest: File,
+    name: String,
+    onProgress: (String) -> Unit,
+): Boolean = withContext(Dispatchers.IO) {
+    dest.parentFile?.mkdirs()
+    val tmp = File(dest.parentFile, name + ".part")
+    try {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 60000
+            instanceFollowRedirects = true
+        }
+        conn.inputStream.use { ins ->
+            tmp.outputStream().use { out ->
+                val buf = ByteArray(256 * 1024)
+                var total = 0L
+                var last = 0L
+                while (true) {
+                    val n = ins.read(buf)
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                    total += n
+                    if (total - last >= 4 * 1024 * 1024) {
+                        last = total
+                        withContext(Dispatchers.Main) { onProgress("${name} ${total / 1048576} MiB") }
+                    }
+                }
+            }
+        }
+        conn.disconnect()
+        if (!tmp.renameTo(dest)) {
+            tmp.delete()
+            return@withContext false
+        }
+        true
+    } catch (t: Throwable) {
+        tmp.delete()
+        withContext(Dispatchers.Main) { onProgress("失败 ${t.message}") }
+        false
+    }
+}
+
+private suspend fun downloadCandidate(
+    manager: ModelManager,
+    c: ModelManager.Candidate,
+    onProgress: (String) -> Unit,
+): Boolean {
+    val dir = manager.dirOf(c.id)
+    for (f in c.files) {
+        val ok = downloadOne(f.url, File(dir, f.name), f.name, onProgress)
+        if (!ok) return false
+    }
+    return true
 }
 
 private fun displayName(context: Context, uri: Uri): String? {
@@ -199,18 +329,20 @@ private fun displayName(context: Context, uri: Uri): String? {
     return name ?: uri.lastPathSegment
 }
 
-/** 按文件名把选中的模型文件放进 models 对应目录。 */
-private fun importModels(context: Context, uris: List<Uri>): Boolean {
-    val root = File(context.getExternalFilesDir(null), "models")
+/** 按文件名把选中的模型文件放进当前模型目录（VAO 固定 vad/）。 */
+private fun importModels(context: Context, manager: ModelManager, uris: List<Uri>): Boolean {
+    val dir = manager.dirOf(manager.selectedId)
     var ok = true
     for (uri in uris) {
         try {
             val name = displayName(context, uri) ?: continue
             val lower = name.lowercase()
             val dest: File? = when {
-                lower.contains("silero") && lower.endsWith(".onnx") -> File(root, "vad/silero_vad.onnx")
-                lower.endsWith("tokens.txt") -> File(root, "asr/sensevoice-int8/tokens.txt")
-                lower.endsWith(".onnx") -> File(root, "asr/sensevoice-int8/model.int8.onnx")
+                lower.contains("silero") && lower.endsWith(".onnx") -> manager.vadFile
+                lower.endsWith("tokens.txt") -> File(dir, "tokens.txt")
+                lower.contains("encoder") && lower.endsWith(".onnx") -> File(dir, "encoder.onnx")
+                lower.contains("decoder") && lower.endsWith(".onnx") -> File(dir, "decoder.onnx")
+                lower.endsWith(".onnx") -> File(dir, "model.int8.onnx")
                 else -> null
             }
             if (dest == null) continue
