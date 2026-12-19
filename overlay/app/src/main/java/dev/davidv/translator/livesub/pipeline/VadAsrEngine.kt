@@ -13,8 +13,11 @@ import dev.davidv.translator.livesub.model.ModelManager
 import java.io.Closeable
 
 /**
- * 完整封装 sherpa-onnx（Silero VAD + SenseVoice int8）。
- * 参数与原设计保持一致：16kHz、minSilence=0.4s、minSpeech=0.22s、maxSpeech=5.5s、numThreads=2..4。
+ * sherpa-onnx（Silero VAD + SenseVoice int8）封装。
+ * 实时性改造：
+ *  - VAD 切句更快：minSilence=0.25s / maxSpeech=2.5s（原来 0.4/5.5，一句话要等很久）
+ *  - 语音进行中每 0.8s 拿当前累计缓冲做一次增量解码，先上屏（final=false），
+ *    VAD 切出整句后再给 final=true 的终稿。
  */
 class VadAsrEngine(
     private val report: ModelManager.ModelReport,
@@ -22,8 +25,12 @@ class VadAsrEngine(
     private val numThreads: Int = 2
 ) : Closeable {
 
+    data class AsrEvent(val text: String, val final: Boolean)
+
     private val vad: Vad
     private val recognizer: OfflineRecognizer
+    private var partialBuf = FloatArray(0)
+    private var lastPartialAt = 0L
 
     init {
         require(report.isComplete) { "缺少 VAD 或 SenseVoice 模型文件: ${report.root}" }
@@ -32,9 +39,9 @@ class VadAsrEngine(
             sileroVadModelConfig = SileroVadModelConfig(
                 model = report.vadFile.absolutePath,
                 threshold = 0.5f,
-                minSilenceDuration = 0.40f,
-                minSpeechDuration = 0.22f,
-                maxSpeechDuration = 5.50f,
+                minSilenceDuration = 0.25f,
+                minSpeechDuration = 0.15f,
+                maxSpeechDuration = 2.50f,
                 windowSize = 512
             ),
             sampleRate = sampleRate,
@@ -62,18 +69,42 @@ class VadAsrEngine(
     }
 
     /**
-     * 送入 16kHz Float32 采样块；若 VAD 切出完整语音段则返回最新一段的识别原文。
+     * 送入 16kHz Float32 采样块。
+     * - VAD 切出整句 → AsrEvent(final=true)
+     * - 语音进行中每 0.8s → AsrEvent(final=false)（当前阶段的临时文本，用于快速上屏）
      */
-    fun acceptSamples(samples: FloatArray): String? {
+    fun acceptSamples(samples: FloatArray): AsrEvent? {
         vad.acceptWaveform(samples)
-        var latestSegment: FloatArray? = null
-        // 队列只保留最新一段，避免延迟滚雪球
+        var latest: FloatArray? = null
         while (!vad.empty()) {
             val seg = vad.front().samples
             vad.pop()
-            if (seg.isNotEmpty()) latestSegment = seg
+            if (seg.isNotEmpty()) latest = seg
         }
-        val audio = latestSegment ?: return null
+        if (latest != null) {
+            partialBuf = FloatArray(0)
+            val text = decode(latest)
+            return if (text.isBlank()) null else AsrEvent(text, true)
+        }
+        if (vad.isSpeechDetected()) {
+            partialBuf = concat(partialBuf, samples)
+            val maxSamples = sampleRate * 5
+            if (partialBuf.size > maxSamples) {
+                partialBuf = partialBuf.copyOfRange(partialBuf.size - maxSamples, partialBuf.size)
+            }
+            val now = System.currentTimeMillis()
+            if (partialBuf.size >= sampleRate / 2 && now - lastPartialAt >= 800) {
+                lastPartialAt = now
+                val text = decode(partialBuf)
+                if (text.isNotBlank()) return AsrEvent(text, false)
+            }
+        } else if (partialBuf.isNotEmpty()) {
+            partialBuf = FloatArray(0)
+        }
+        return null
+    }
+
+    private fun decode(audio: FloatArray): String {
         val stream = recognizer.createStream()
         return try {
             stream.acceptWaveform(audio, sampleRate)
@@ -84,8 +115,17 @@ class VadAsrEngine(
         }
     }
 
+    private fun concat(a: FloatArray, b: FloatArray): FloatArray {
+        val out = FloatArray(a.size + b.size)
+        System.arraycopy(a, 0, out, 0, a.size)
+        System.arraycopy(b, 0, out, a.size, b.size)
+        return out
+    }
+
     fun reset() {
         vad.reset()
+        partialBuf = FloatArray(0)
+        lastPartialAt = 0L
     }
 
     override fun close() {

@@ -1,6 +1,7 @@
 package dev.davidv.translator.livesub.ui
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,16 +16,23 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.davidv.translator.livesub.capture.RootCaptureClient
 import dev.davidv.translator.livesub.model.ModelManager
 import dev.davidv.translator.ui.components.AppCard
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import rikka.shizuku.Shizuku
 import kotlin.math.roundToInt
 
 /** 设置页里的“字幕”卡片：语言档位、透明度/字号（与悬浮窗同一份 SharedPreferences）、字幕模型管理。 */
@@ -116,6 +124,63 @@ fun LivesubSettingsCard() {
             }
             Text(
                 text = "支持 sherpa-onnx SenseVoice 模型文件：model.int8.onnx / tokens.txt / silero_vad.onnx（按文件名落位）",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Text(
+                text = "采音授权（root 或 Shizuku 二选一）",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            var rootStatus by remember { mutableStateOf("root：检测中…") }
+            var shizukuStatus by remember { mutableStateOf("Shizuku：检测中…") }
+            val scope = rememberCoroutineScope()
+            LaunchedEffect(Unit) {
+                rootStatus = if (withContext(Dispatchers.IO) { RootCaptureClient.hasRoot() }) "root：已授权" else "root：未授权"
+                shizukuStatus =
+                    try {
+                        when {
+                            !Shizuku.pingBinder() -> "Shizuku：未运行"
+                            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED -> "Shizuku：已授权"
+                            else -> "Shizuku：未授权"
+                        }
+                    } catch (t: Throwable) {
+                        "Shizuku：不可用（${t.message}）"
+                    }
+            }
+            Text(rootStatus, style = MaterialTheme.typography.bodyMedium)
+            Text(shizukuStatus, style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = {
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { RootCaptureClient.hasRoot() }
+                        rootStatus = if (ok) "root：已授权" else "root：未授权（KernelSU 弹窗里允许本应用后自动生效）"
+                    }
+                }) { Text("请求 root") }
+                TextButton(onClick = {
+                    try {
+                        when {
+                            !Shizuku.pingBinder() -> shizukuStatus = "Shizuku：未运行（先 adb/无线调试启动 Shizuku）"
+                            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED ->
+                                shizukuStatus = "Shizuku：已授权"
+                            else -> {
+                                Shizuku.addRequestPermissionResultListener { _, grantResult ->
+                                    shizukuStatus =
+                                        if (grantResult == PackageManager.PERMISSION_GRANTED) "Shizuku：已授权"
+                                        else "Shizuku：被拒绝"
+                                }
+                                Shizuku.requestPermission(7788)
+                                shizukuStatus = "Shizuku：等弹窗确认…"
+                            }
+                        }
+                    } catch (t: Throwable) {
+                        shizukuStatus = "Shizuku：调用失败（${t.message}）"
+                    }
+                }) { Text("请求 Shizuku") }
+            }
+            Text(
+                text = "采音按 root → Shizuku 顺序自动选通道；Shizuku(adb 权限) 模式仍在验证，可能受 audioserver 限制",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

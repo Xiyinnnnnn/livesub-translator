@@ -37,7 +37,9 @@ def copy_overlay():
 def patch_gradle():
     p = UP / "app/build.gradle.kts"
     t = p.read_text()
-    dep = '  implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar"))\n'
+    dep = ('  implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar"))\n'
+           '  implementation("dev.rikka.shizuku:api:13.1.5")\n'
+           '  implementation("dev.rikka.shizuku:provider:13.1.5")\n')
     if "sherpa-onnx-static-link-onnxruntime" not in t:
         anchor = "  implementation(libs.kotlinx.coroutines.android)\n"
         assert anchor in t, "deps anchor not found"
@@ -93,6 +95,22 @@ def patch_manifest():
     if m and 'android:label="livesub 字幕"' not in m.group(0):
         tag = m.group(0).replace('android:label="@string/app_name"', 'android:label="livesub 字幕"')
         t = t[:m.start()] + tag + t[m.end():]
+
+    # Shizuku 权限 + provider
+    if "moe.shizuku.manager.permission.API_V23" not in t:
+        a = '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n'
+        assert a in t, "FGS mediaPlayback anchor not found"
+        t = t.replace(a, a + '    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />\n', 1)
+    if "rikka.shizuku.ShizukuProvider" not in t:
+        prov = ('        <provider\n'
+                '            android:name="rikka.shizuku.ShizukuProvider"\n'
+                '            android:authorities="${applicationId}.shizuku"\n'
+                '            android:multiprocess="false"\n'
+                '            android:enabled="true"\n'
+                '            android:exported="true"\n'
+                '            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />\n\n    </application>')
+        assert "    </application>" in t
+        t = t.replace("    </application>", prov, 1)
 
     p.write_text(t)
     print("[manifest] patched")

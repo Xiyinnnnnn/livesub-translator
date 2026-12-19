@@ -24,6 +24,7 @@ class PipelineController(
     private val ringBuffer = RingBuffer(capacity = 16_000 * 3)
     private val paused = AtomicBoolean(false)
     private val lastShown = AtomicReference("")
+    private val lastPartial = AtomicReference("")
 
     @Volatile
     private var sourceLang: String = "en"
@@ -44,6 +45,7 @@ class PipelineController(
             ringBuffer.clear()
             vadAsr.reset()
             lastShown.set("")
+            lastPartial.set("")
         }
         return next
     }
@@ -56,8 +58,20 @@ class PipelineController(
                     delay(5)
                     continue
                 }
-                val raw = vadAsr.acceptSamples(chunk) ?: continue
-                val clean = TextFilter.clean(raw) ?: continue
+                val ev = vadAsr.acceptSamples(chunk) ?: continue
+                val clean = TextFilter.clean(ev.text) ?: continue
+                if (!ev.final) {
+                    // 语音还在进行：增量文本快速上屏（每 0.8s 一次）
+                    if (clean == lastPartial.getAndSet(clean)) continue
+                    Log.i("LivesubPipeline", "PARTIAL: $clean")
+                    launch(Dispatchers.Default) {
+                        val translated = runCatching { mtEngine.translate(clean, sourceLang, "zh") }
+                            .getOrNull()?.takeIf { it.isNotBlank() } ?: clean
+                        onSubtitle(clean, translated)
+                    }
+                    continue
+                }
+                lastPartial.set("")
                 if (clean == lastShown.getAndSet(clean)) continue
                 Log.i("LivesubPipeline", "ASR: $clean")
 
@@ -77,5 +91,6 @@ class PipelineController(
         ringBuffer.clear()
         vadAsr.reset()
         lastShown.set("")
+        lastPartial.set("")
     }
 }

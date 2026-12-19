@@ -1,12 +1,14 @@
 package dev.davidv.translator.livesub.capture
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.LocalServerSocket
 import android.net.LocalSocket
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import rikka.shizuku.Shizuku
 
 /**
  * 采音客户端（已按本机实测改造）：
@@ -50,8 +52,10 @@ class RootCaptureClient(
             // 有 root 自己拉 helper；无 root（KSU 未授权）则等外部（Termux）起的 helper 连进来
             if (hasRoot()) {
                 deployAndLaunchHelper()
+            } else if (tryShizukuLaunch()) {
+                Log.i(TAG, "已通过 Shizuku 启动 helper")
             } else {
-                Log.w(TAG, "无 root，等待外部 helper 连接 socket=$socketName")
+                Log.w(TAG, "无 root/Shizuku，等待外部 helper 连接 socket=$socketName")
             }
             val client = server.accept()
             clientSocket = client
@@ -68,6 +72,24 @@ class RootCaptureClient(
     }
 
     private fun isRootAvailable(): Boolean = hasRoot()
+
+    /** 无 root 时用 Shizuku（adb shell 权限）起 helper。 */
+    private fun tryShizukuLaunch(): Boolean = try {
+        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            false
+        } else {
+            val dex = File(context.getExternalFilesDir(null), HELPER_DEX)
+            if (!dex.exists()) {
+                context.assets.open(HELPER_DEX).use { i -> FileOutputStream(dex).use { o -> i.copyTo(o) } }
+            }
+            val cmd = "exec app_process64 -Djava.class.path=${dex.absolutePath} /system/bin CaptureHelperMain $socketName $usageArg 0"
+            Shizuku.newProcess(arrayOf("sh", "-c", cmd), null, null)
+            true
+        }
+    } catch (t: Throwable) {
+        Log.w(TAG, "Shizuku 启动失败: $t")
+        false
+    }
 
     private fun runRoot(cmd: String) {
         val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
