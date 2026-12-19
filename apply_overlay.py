@@ -63,9 +63,7 @@ def patch_manifest():
         assert a in t, "FGS anchor not found"
         t = t.replace(a, a + '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n', 1)
 
-    # 删 LiveScreenTileService
-    t, n2 = re.subn(r'[ \t]*<service\s+android:name="\.screenTranslate\.LiveScreenTileService".*?</service>\s*', "", t, flags=re.S)
-    print(f"[manifest] removed LiveScreenTileService blocks: {n2}")
+    # 屏幕翻译磁贴 LiveScreenTileService 保留（用户要）
 
     # 加 livesub 服务
     if "livesub.tile.SubtitleTileService" not in t:
