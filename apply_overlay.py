@@ -102,7 +102,20 @@ def patch_manifest():
     print("[manifest] patched")
 
 
+def patch_proguard():
+    p = UP / "app/proguard-rules.pro"
+    t = p.read_text()
+    if "com.k2fsa.sherpa.onnx" not in t:
+        t += (
+            "\n# sherpa-onnx JNI 按字段名反射读取；R8 会把未使用字段优化掉（实测 SileroVadModelConfig.threshold → NoSuchFieldError）\n"
+            "-keep class com.k2fsa.sherpa.onnx.** { *; }\n"
+        )
+        p.write_text(t)
+    print("[proguard] sherpa keep added")
+
+
 copy_overlay()
 patch_gradle()
 patch_manifest()
+patch_proguard()
 print("apply_overlay done")
