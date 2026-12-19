@@ -26,7 +26,7 @@ def copy_overlay():
 def patch_gradle():
     p = UP / "app/build.gradle.kts"
     t = p.read_text()
-    dep = '  implementation(files("app/libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar"))\n'
+    dep = '  implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar"))\n'
     if "sherpa-onnx-static-link-onnxruntime" not in t:
         anchor = "  implementation(libs.kotlinx.coroutines.android)\n"
         assert anchor in t, "deps anchor not found"
