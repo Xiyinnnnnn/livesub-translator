@@ -89,6 +89,10 @@ def patch_manifest():
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <service
+            android:name="dev.davidv.translator.livesub.capture.ShizukuCaptureService"
+            android:exported="false" />
+
     </application>"""
         assert "    </application>" in t, "application close not found"
         t = t.replace("    </application>", block, 1)

@@ -73,17 +73,23 @@ class RootCaptureClient(
 
     private fun isRootAvailable(): Boolean = hasRoot()
 
-    /** 无 root 时用 Shizuku（adb shell 权限）起 helper。 */
+    /** 无 root 时用 Shizuku（adb shell 权限）bind 自己的 UserService 跑 helper。 */
     private fun tryShizukuLaunch(): Boolean = try {
         if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
             false
         } else {
-            val dex = File(context.getExternalFilesDir(null), HELPER_DEX)
-            if (!dex.exists()) {
-                context.assets.open(HELPER_DEX).use { i -> FileOutputStream(dex).use { o -> i.copyTo(o) } }
-            }
-            val cmd = "exec app_process64 -Djava.class.path=${dex.absolutePath} /system/bin CaptureHelperMain $socketName $usageArg 0"
-            Shizuku.newProcess(arrayOf("sh", "-c", cmd), null, null)
+            val args = Shizuku.UserServiceArgs(
+                android.content.ComponentName(context, ShizukuCaptureService::class.java)
+            ).daemon(false).debuggable(false).version(1)
+            Shizuku.bindUserService(args, object : android.content.ServiceConnection {
+                override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {
+                    Log.i(TAG, "Shizuku UserService connected")
+                }
+
+                override fun onServiceDisconnected(name: android.content.ComponentName?) {
+                    Log.w(TAG, "Shizuku UserService disconnected")
+                }
+            })
             true
         }
     } catch (t: Throwable) {
