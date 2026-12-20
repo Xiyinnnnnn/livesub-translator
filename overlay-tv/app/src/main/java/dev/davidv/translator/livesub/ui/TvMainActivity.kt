@@ -18,6 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -67,24 +73,32 @@ class TvMainActivity : ComponentActivity() {
 private val FOCUS_BG = Color(0xFFFFC107)
 private val DIM_TEXT = Color(0xFF9A9A9A)
 
-/** TV 统一按钮：默认深色，**焦点中变成金色底+黑字+粗边框**，一眼能看出当前选中哪个。 */
+/** TV 统一按钮：默认深色，焦点中金色底+黑字+白边框；支持禁用与自定义前景色。 */
 @Composable
-private fun TvBtn(text: String, modifier: Modifier = Modifier, bg: Color = Color(0xFF2B2930), onClick: () -> Unit) {
+private fun TvBtn(
+    text: String,
+    modifier: Modifier = Modifier,
+    bg: Color = Color(0xFF2B2930),
+    fg: Color = Color(0xFFE6E1E5),
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
+    val hot = focused && enabled
     Button(
         onClick = onClick,
+        enabled = enabled,
         modifier = modifier
             .onFocusChanged { focused = it.isFocused }
-            .then(
-                if (focused) Modifier.border(4.dp, Color.White, RoundedCornerShape(14.dp))
-                else Modifier
-            ),
+            .then(if (hot) Modifier.border(4.dp, Color.White, RoundedCornerShape(14.dp)) else Modifier),
         shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (focused) FOCUS_BG else bg,
-            contentColor = if (focused) Color(0xFF101010) else Color(0xFFE6E1E5),
+            containerColor = if (hot) FOCUS_BG else bg,
+            contentColor = if (hot) Color(0xFF101010) else fg,
+            disabledContainerColor = Color(0xFF2A2730),
+            disabledContentColor = Color(0xFF6E6A7A),
         ),
-    ) { Text(text, fontSize = 26.sp, fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal) }
+    ) { Text(text, fontSize = 26.sp, fontWeight = if (hot) FontWeight.Bold else FontWeight.Normal) }
 }
 
 @Composable
@@ -251,6 +265,19 @@ private fun TvHome() {
     }
 }
 
+private val DLG_BG = Color(0xFFEDEAF7)
+private val DLG_TEXT = Color(0xFF1B1B1F)
+private val DLG_SUB = Color(0xFF5A5470)
+private val DLG_BTN = Color(0xFF4A3C7A)
+private val DLG_BTN_FG = Color(0xFFFFFFFF)
+private val DLG_DEL = Color(0xFF9A2E2E)
+
+/**
+ * 模型管理页（重建）：
+ *  - 改用手写 Dialog：AlertDialog 有 560dp 最大宽，模型行放不下 → 按钮被裁掉（之前"没有下载/删除按钮"）
+ *  - 亮底 + 深色字，和深色主页拉开对比，字不糊在一起
+ *  - 每行：名称/大小 + 状态 + 「设为当前」「下载/重新下载」「删除」
+ */
 @Composable
 private fun TvModelDialog(manager: ModelManager, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -258,51 +285,82 @@ private fun TvModelDialog(manager: ModelManager, onDismiss: () -> Unit) {
     var dlState by remember { mutableStateOf("") }
     var dlId by remember { mutableStateOf("") }
     var dlProgress by remember { mutableStateOf(0f) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1C1B1F),
-        title = { Text("字幕模型", fontSize = 30.sp, color = Color(0xFFD0BCFF)) },
-        text = {
-            Column(modifier = Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
-                for (c in ModelManager.CANDIDATES) {
-                    val dir = manager.dirOf(c.id)
-                    val installed = c.files.all { File(dir, it.name).isFile }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Text("${c.title} · ${c.subtitle}", fontSize = 21.sp, color = Color(0xFFE6E1E5), modifier = Modifier.width(520.dp))
-                        when {
-                            installed && manager.selectedId == c.id ->
-                                Text("✓ 当前", fontSize = 22.sp, color = Color(0xFF8BC34A))
-                            installed -> TvBtn("设为当前", Modifier.height(56.dp)) {
-                                manager.selectedId = c.id
-                                tick++
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(300); runCatching { firstFocus.requestFocus() } }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            modifier = Modifier
+                .width(1120.dp)
+                .border(3.dp, Color(0xFF7C6FB0), RoundedCornerShape(26.dp))
+                .background(DLG_BG, RoundedCornerShape(26.dp))
+                .padding(horizontal = 40.dp, vertical = 32.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("字幕模型管理", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2A2140))
+                    Spacer(Modifier.width(24.dp))
+                    Text(dlState.ifBlank { "方向键选模型，OK 执行" }, fontSize = 22.sp, color = DLG_SUB, modifier = Modifier.weight(1f))
+                    TvBtn("关闭", Modifier.height(60.dp).width(140.dp), bg = DLG_BTN, fg = DLG_BTN_FG, onClick = onDismiss)
+                }
+                Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF7C6FB0)))
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    var first = true
+                    for (c in ModelManager.CANDIDATES) {
+                        val dir = manager.dirOf(c.id)
+                        val installed = c.files.all { File(dir, it.name).isFile }
+                        val current = manager.selectedId == c.id
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("${c.title} · ${c.subtitle}", fontSize = 24.sp, color = DLG_TEXT, modifier = Modifier.width(620.dp))
+                                Text(
+                                    text = when {
+                                        installed && current -> "● 当前使用"
+                                        installed -> "✓ 已安装"
+                                        else -> "○ 未安装"
+                                    },
+                                    fontSize = 22.sp,
+                                    color = when {
+                                        installed && current -> Color(0xFF2E7D32)
+                                        installed -> DLG_SUB
+                                        else -> Color(0xFFB23C17)
+                                    },
+                                )
                             }
-                            dlId == c.id -> Text("下载中…", fontSize = 21.sp, color = DIM_TEXT)
-                            else -> TvBtn("下载", Modifier.height(56.dp)) {
-                                scope.launch {
-                                    dlId = c.id
-                                    dlProgress = 0f
-                                    dlState = "下载中… ${c.title}"
-                                    val ok = downloadCandidate(manager, c) { msg, f ->
-                                        dlState = msg
-                                        dlProgress = f
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val fm = if (first) Modifier.focusRequester(firstFocus) else Modifier
+                                first = false
+                                TvBtn("设为当前", Modifier.height(60.dp).width(180.dp).then(fm),
+                                    bg = Color(0xFF3D7A2E), fg = DLG_BTN_FG, enabled = installed && !current) {
+                                    manager.selectedId = c.id
+                                    tick++
+                                }
+                                TvBtn(if (installed) "重新下载" else "下载", Modifier.height(60.dp).width(180.dp),
+                                    bg = DLG_BTN, fg = DLG_BTN_FG) {
+                                    scope.launch {
+                                        dlId = c.id; dlProgress = 0f; dlState = "下载中… ${c.title}"
+                                        val ok = downloadCandidate(manager, c) { msg, f -> dlState = msg; dlProgress = f }
+                                        dlId = ""
+                                        dlState = if (ok) "${c.title} 下载完成" else "${c.title} 下载失败"
+                                        tick++
                                     }
-                                    dlId = ""
-                                    dlState = if (ok) "${c.title} 下载完成" else "${c.title} 下载失败"
+                                }
+                                TvBtn("删除", Modifier.height(60.dp).width(160.dp), bg = DLG_DEL, fg = DLG_BTN_FG,
+                                    enabled = installed) {
+                                    manager.deleteModel(c.id)
+                                    dlState = "${c.title} 已删除"
                                     tick++
                                 }
                             }
+                            if (dlId == c.id) LinearProgressIndicator(progress = { dlProgress }, modifier = Modifier.width(620.dp))
                         }
-                    }
-                    if (dlId == c.id) {
-                        LinearProgressIndicator(progress = { dlProgress }, modifier = Modifier.width(520.dp))
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFC9BEE6)))
                     }
                 }
-                if (dlState.isNotBlank()) Text(dlState, fontSize = 20.sp, color = DIM_TEXT)
             }
-        },
-        confirmButton = { TvBtn("关闭", Modifier.height(56.dp), onClick = onDismiss) },
-    )
+        }
+    }
 }

@@ -69,6 +69,18 @@ class ModelManager(context: Context) {
 
     fun dirOf(id: String): File = File(root, "asr/$id")
 
+    /** 删除已下载的模型文件；如果删的是当前选中，自动切到另一个已安装的模型（没有则保留原值）。 */
+    fun deleteModel(id: String) {
+        val d = dirOf(id)
+        if (d.exists()) d.deleteRecursively()
+        if (selectedId == id) {
+            val alt = CANDIDATES.firstOrNull { c ->
+                c.id != id && c.files.all { File(dirOf(c.id), it.name).isFile }
+            }
+            if (alt != null) selectedId = alt.id
+        }
+    }
+
     fun candidate(id: String): Candidate? = CANDIDATES.firstOrNull { it.id == id }
 
     fun checkModels(): ModelReport {
