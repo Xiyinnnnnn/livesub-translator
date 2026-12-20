@@ -14,7 +14,7 @@
 | 采音 B（Shizuku） | Shizuku UserService 代调 `IMediaProjectionManager.createProjection`，把投影 binder 交给 App 进程，`AudioPlaybackCapture` 采 USAGE_MEDIA | AudioRecord 必须在 App 进程内建，uid 2000 建会被 AudioFlinger 拒 |
 | 通道选择 | 有 root 走 A，没有 root 且 Shizuku 就绪走 B | 自动选择，不用手动切 |
 | VAD | sherpa-onnx 2.0.4 Silero VAD | 短切句参数 0.25 / 2.5 / 0.15 |
-| ASR | SenseVoice int8；同一引擎兼容 paraformer / whisper / dolphin 配置 | 语音进行中每 0.8 s 增量解码，partial 先上屏，final 替换，同句去重 |
+| ASR | sherpa-onnx 离线识别；候选 SenseVoice / Paraformer / Whisper / Dolphin，可换 | 其中 Dolphin base 开销最低；语音进行中每 0.8 s 增量解码，partial 先上屏，final 替换，同句去重 |
 | 翻译 | 上游 slimt 引擎，`Application.translationService.translate` | src == dst 时直通 |
 | 字幕 UI | WindowManager 悬浮窗，M3 深色 | 沉浸模式：轻点出 ⚙/✕，整块可拖动，LTR 左对齐 |
 | 控制入口 | QS 磁贴 + `SubtitleService` 前台服务 | 与上游屏幕翻译磁贴独立 |
@@ -56,8 +56,8 @@ su -c 'appops set dev.davidv.translator.livesub SYSTEM_ALERT_WINDOW allow'
 
 | 项 | 做法 |
 |---|---|
-| 采音 A | KernelSU 授权本应用 root|
-| 采音 B | 装 Shizuku（或 KernelSU 的 Sui），设置页「字幕」卡片点「请求 Shizuku」|
+| 采音 A | KernelSU 授权本应用 root |
+| 采音 B | 装 Shizuku（或 KernelSU 的 Sui），设置页「字幕」卡片点「请求 Shizuku」 |
 | 模型 | 设置页「模型管理」选模型下载（SenseVoice int8 239 MB + Silero VAD 2.33 MB，hf-mirror），或 SAF 导入已有文件 |
 
 模型放 `Android/data/dev.davidv.translator.livesub/files/models/`，结构 `vad/silero_vad.onnx`、`asr/<model>/model.int8.onnx + tokens.txt`。
@@ -71,6 +71,8 @@ am start-foreground-service -n dev.davidv.translator.livesub/dev.davidv.translat
 
 或点「字幕」磁贴。设置页「字幕」卡片内改语言、透明度、字号、线程数、模型；停止用同 `-n` 加 `-a dev.davidv.translator.livesub.STOP`。
 
+投影/TV 精简包用首页 `TvMainActivity`（`am start -n dev.davidv.translator.livesub/.ui.TvMainActivity`），遥控器上下左右选、OK 确认。
+
 ## 依赖
 
 | 依赖 | 版本 | 来源 |
@@ -78,7 +80,7 @@ am start-foreground-service -n dev.davidv.translator.livesub/dev.davidv.translat
 | sherpa-onnx static-link-onnxruntime | 2.0.4 | k2-fsa/sherpa-onnx release AAR，CI 下载到 `app/libs/` |
 | dev.rikka.shizuku api / provider | 13.1.5 | Maven Central |
 | Rust uniffi + cargo-ndk + CMake + MNN | 上游锁定 | 上游 `app/build.gradle.kts`，编译链不可绕过 |
-| SenseVoice int8 | 239 MB | hf-mirror |
+| ASR 模型（SenseVoice int8 / Dolphin base 等） | 104–243 MB | hf-mirror，应用内下载 |
 | Silero VAD | 2.33 MB | hf-mirror |
 
 ## 上游仓库
