@@ -4,15 +4,17 @@
 
 - 包名 `dev.davidv.translator.livesub`，可与原版共存
 - arm64-v8a / minSdk 24 / GPL-3.0 / debug 签名
+- 最新 APK 与源码从 [Releases](../../releases/latest) 下载
 
 ## 技术选型
 
 | 环节 | 选型 | 关键点 |
 |---|---|---|
-| 采音 A | AudioMix 在 uid 1000 由 `app_process64` 起 helper dex，经抽象 socket 回传 | AudioMix 直接输出 16 kHz 单声道，无需重采样 |
-| 采音 B | Shizuku UserService 调 `createProjection`，App 进程内 AudioPlaybackCapture | USAGE_MEDIA，实验性 |
+| 采音 A（root） | uid 1000 下 `app_process64` 起 helper dex，AudioMix 采系统音频经抽象 socket 回传 | AudioMix 直接输出 16 kHz 单声道，无需重采样 |
+| 采音 B（Shizuku） | Shizuku UserService 代调 `IMediaProjectionManager.createProjection`，把投影 binder 交给 App 进程，`AudioPlaybackCapture` 采 USAGE_MEDIA | AudioRecord 必须在 App 进程内建，uid 2000 建会被 AudioFlinger 拒 |
+| 通道选择 | 有 root 走 A，没有 root 且 Shizuku 就绪走 B | 自动选择，不用手动切 |
 | VAD | sherpa-onnx 2.0.4 Silero VAD | 短切句参数 0.25 / 2.5 / 0.15 |
-| ASR | SenseVoice int8；同一套引擎兼容 paraformer / whisper / dolphin 配置 | 语音进行中每 0.8 s 增量解码，partial 先上屏，final 替换，同句去重 |
+| ASR | SenseVoice int8；同一引擎兼容 paraformer / whisper / dolphin 配置 | 语音进行中每 0.8 s 增量解码，partial 先上屏，final 替换，同句去重 |
 | 翻译 | 上游 slimt 引擎，`Application.translationService.translate` | src == dst 时直通 |
 | 字幕 UI | WindowManager 悬浮窗，M3 深色 | 沉浸模式：轻点出 ⚙/✕，整块可拖动，LTR 左对齐 |
 | 控制入口 | QS 磁贴 + `SubtitleService` 前台服务 | 与上游屏幕翻译磁贴独立 |
@@ -33,8 +35,8 @@ AudioMix / MediaProjection
 | 模块 | 文件 | 职责 |
 |---|---|---|
 | capture | `CaptureHelperMain.java` | uid 1000 helper，注册 AudioMix 并写抽象 socket |
-| capture | `RootCaptureClient.kt` | 有 root 起 helper 连 socket；无 root 且 Shizuku 可用则转 App 内采音 |
-| capture | `ShizukuCaptureService.kt` / `ShizukuPlaybackCapture.kt` | 代理 `createProjection` + `AudioPlaybackCaptureConfiguration` |
+| capture | `RootCaptureClient.kt` | 通道选择：有 root 起 helper 连 socket；否则 Shizuku 路线；都没有则等外部 helper |
+| capture | `ShizukuCaptureService.kt` / `ShizukuPlaybackCapture.kt` | UserService 返回投影 binder；App 进程内建 MediaProjection + AudioRecord |
 | capture | `PcmFrameDecoder.kt` | `[4B LE len][PCM16 LE]` 帧解析 |
 | pipeline | `RingBuffer.kt` / `VadAsrEngine.kt` / `PipelineController.kt` | 缓冲、VAD+ASR、事件合并 |
 | pipeline | `SlimtMtEngine.kt` / `MtEngine.kt` / `TextFilter.kt` | 上游翻译桥接、文本过滤 |
@@ -42,6 +44,33 @@ AudioMix / MediaProjection
 | service | `SubtitleService.kt` | 前台服务，承载 pipeline |
 | tile | `SubtitleTileService.kt` | 字幕 QS 磁贴 |
 | ui | `SubtitleOverlay.kt` / `LivesubSettingsCard.kt` | 悬浮条、设置页卡片 |
+
+## 安装与授权
+
+装完 APK 后给三项权限，再二选一给采音授权、下载模型：
+
+```sh
+su -c 'pm grant dev.davidv.translator.livesub android.permission.RECORD_AUDIO'
+su -c 'appops set dev.davidv.translator.livesub PROJECT_MEDIA allow'
+su -c 'appops set dev.davidv.translator.livesub SYSTEM_ALERT_WINDOW allow'
+```
+
+| 项 | 做法 |
+|---|---|
+| 采音 A | KernelSU 授权本应用 root |
+| 采音 B | 装 Shizuku（或 KernelSU 的 Sui），设置页「字幕」卡片点「请求 Shizuku」 |
+| 模型 | 设置页「模型管理」选模型下载（SenseVoice int8 239 MB + Silero VAD 2.33 MB，hf-mirror），或 SAF 导入已有文件 |
+
+模型放 `Android/data/dev.davidv.translator.livesub/files/models/`，结构 `vad/silero_vad.onnx`、`asr/<model>/model.int8.onnx + tokens.txt`。
+
+## 运行
+
+```sh
+am start-foreground-service -n dev.davidv.translator.livesub/dev.davidv.translator.livesub.service.SubtitleService \
+  -a dev.davidv.translator.livesub.START
+```
+
+或点「字幕」磁贴。设置页「字幕」卡片内改语言、透明度、字号、线程数、模型；停止用同 `-n` 加 `-a dev.davidv.translator.livesub.STOP`。
 
 ## 依赖
 
@@ -53,21 +82,19 @@ AudioMix / MediaProjection
 | SenseVoice int8 | 239 MB | hf-mirror |
 | Silero VAD | 2.33 MB | hf-mirror |
 
-模型放 `Android/data/dev.davidv.translator.livesub/files/models/`，结构 `vad/silero_vad.onnx`、`asr/<model>/model.int8.onnx + tokens.txt`。
-
 ## 上游仓库
 
 [DavidVentura/offline-translator](https://github.com/DavidVentura/offline-translator)，以 v0.8.7 为基线。本仓库只放叠加层，不含上游源码：
 
 | 路径 | 作用 |
 |---|---|
-| `overlay/` | 叠加到上游的新增/替换文件：livesub 包 12 个 kt、1 个 java、resources、`assets/capture-helper.dex` |
-| `apply_overlay.py` | 复制 overlay，改 `applicationId`、minSdk 24、加 sherpa/Shizuku 依赖、关 lintVital、Manifest 注册服务与 ShizukuProvider、proguard keep `com.k2fsa.sherpa.onnx.**`、把 `LivesubSettingsCard` 注入上游 `SettingsScreen` |
-| `.github/workflows/build.yml` | CI：clone 上游 → apply_overlay → 取 AAR → docker build → `assembleNoAccessibilityRelease -PtargetAbi=arm64-v8a` → upload artifact |
+| `overlay/` | 叠加到上游的新增/替换文件：livesub 包 15 个 kt、1 个 java、resources、`assets/capture-helper.dex` |
+| `apply_overlay.py` | 复制 overlay，改 `applicationId`、minSdk 24、加 sherpa/Shizuku 依赖、关 lintVital、Manifest 注册服务（FGS type `mediaPlayback\|mediaProjection`）与 ShizukuProvider、注入 `RECORD_AUDIO`、proguard keep `com.k2fsa.sherpa.onnx.**` 与 `ShizukuCaptureService`、把 `LivesubSettingsCard` 注入上游 `SettingsScreen` |
+| `.github/workflows/build.yml` | CI：clone 上游 → apply_overlay → 取 AAR → docker build → `assembleNoAccessibilityRelease -PtargetAbi=arm64-v8a` → upload artifact，约 16–20 分钟 |
 
 ## 构建
 
-CI 在 push 到 `main` 或手动触发时跑，约 16–20 分钟，产物为 artifact `livesub-arm64-apk`。
+CI 在 push 到 `main` 或手动触发时跑，产物为 artifact `livesub-arm64-apk`。
 
 本地复现需 Linux + Docker：
 
@@ -77,21 +104,10 @@ python3 apply_overlay.py upstream
 sed -n '/Download sherpa/,/Build APK/p' .github/workflows/build.yml   # 参考取 AAR 与 docker 命令
 ```
 
-## 运行
-
-授权采音二选一：KernelSU 允许本应用，或安装 Shizuku 后设置页点「请求 Shizuku」并授予录音权限。
-
-启动：
-
-```sh
-am start-foreground-service -n dev.davidv.translator.livesub/dev.davidv.translator.livesub.service.SubtitleService \
-  -a dev.davidv.translator.livesub.START
-```
-
-或点「字幕」磁贴。设置页「字幕」卡片内改语言、透明度、字号、线程数、模型。
-
 ## 限制
 
+- MediaProjection（Shizuku 通道）采不到本应用自己 uid 的播放，测这条通道要用别的 App 放音
 - 日→中、韩→中依赖上游语言包，缺包回退原文
-- Shizuku 采音未在真机打通，当前可用通道是 root
-- 覆盖安装需要同一签名 key
+- 仅 arm64-v8a、minSdk 24
+- debug 签名，覆盖安装需要同一 key
+- Honor 系机型会过滤应用 logcat，调试日志看 `/data/user/0/dev.davidv.translator.livesub/files/livesub_capture.log`
