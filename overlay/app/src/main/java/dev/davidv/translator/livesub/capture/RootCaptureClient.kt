@@ -1,21 +1,17 @@
 package dev.davidv.translator.livesub.capture
 
 import android.content.Context
-import android.content.pm.PackageManager
 import android.net.LocalServerSocket
 import android.net.LocalSocket
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
-import rikka.shizuku.Shizuku
 
 /**
- * 采音客户端（已按本机实测改造）：
- *  1) 不用 libsu；root 只做搬运+启动脚本，helper 必须 `su 1000` 起（uid0 被 audioflinger 拒）
- *  2) helper 用 Java 版 capture-helper.dex（javac+d8 可产，无需 kotlinc）
- *  3) 抽象 socket 通道已实测跨 uid 连通（Termux 作服务端 ← uid1000 helper）
- * 调用方：必须先在非主线程调 start()（accept() 会阻塞）。
+ * 采音客户端：Shizuku MediaProjection 优先（App 进程内 AudioRecord），未就绪时回退 root/socket helper。
+ * helper 必须 `su 1000` 起（uid0 被 audioflinger 拒）。
+ * 调用方：必须先在非主线程调 start()（accept()/readLock 会阻塞）。
  */
 class RootCaptureClient(
     private val context: Context,
@@ -43,34 +39,44 @@ class RootCaptureClient(
     private var serverSocket: LocalServerSocket? = null
     private var clientSocket: LocalSocket? = null
 
+    private fun log(msg: String) {
+        try { Log.i(TAG, msg) } catch (_: Throwable) {}
+        try {
+            File(context.filesDir, "livesub_capture.log")
+                .appendText("${System.currentTimeMillis()} [RootCapture] $msg\n")
+        } catch (_: Throwable) {}
+    }
+
     /** 阻塞读帧；调用方放 IO 线程。 */
     fun start() {
         if (!running.compareAndSet(false, true)) return
+        log("start: socket=$socketName usage=$usageArg")
         try {
-            // 无 root 且 Shizuku+RECORD_AUDIO 就绪 → App 进程内 MediaProjection 采音（不经 socket）
-            if (!hasRoot()) {
-                val shizuku = ShizukuPlaybackCapture(context, onPcmFrame)
-                if (shizuku.isReady()) {
-                    Log.i(TAG, "无 root，走 Shizuku MediaProjection 采音")
-                    try {
-                        shizuku.run { running.get() }
-                    } catch (e: Exception) {
-                        if (running.get()) Log.e(TAG, "Shizuku 采音失败", e)
-                    } finally {
-                        stop()
-                    }
-                    return
+            // 1) Shizuku 就绪 → App 进程内 MediaProjection 采音（不经 socket、不需 root）
+            val shizuku = ShizukuPlaybackCapture(context, onPcmFrame) { msg -> log(msg) }
+            if (shizuku.isReady()) {
+                log("走 Shizuku MediaProjection 采音")
+                try {
+                    shizuku.run { running.get() }
+                } catch (e: Exception) {
+                    if (running.get()) log("Shizuku 采音失败: $e")
+                } finally {
+                    stop()
                 }
+                return
             }
+            // 2) 回退 root/socket 通道
+            log("Shizuku 未就绪 → 回退 root/socket 通道")
             val server = LocalServerSocket(socketName)
             serverSocket = server
-            // 有 root 自己拉 helper；无 root（KSU 未授权）则等外部（Termux）起的 helper 连进来
             if (hasRoot()) {
+                log("有 root → 拉起 helper")
                 deployAndLaunchHelper()
             } else {
-                Log.w(TAG, "无 root/Shizuku 授权，等待外部 helper 连接 socket=$socketName")
+                log("无 root → 等外部 helper 连 socket=$socketName")
             }
             val client = server.accept()
+            log("helper 已连上 socket")
             clientSocket = client
             val decoder = PcmFrameDecoder(client.inputStream)
             while (running.get()) {
@@ -78,19 +84,17 @@ class RootCaptureClient(
                 onPcmFrame(frame)
             }
         } catch (e: Exception) {
-            if (running.get()) Log.e(TAG, "采音通道异常", e)
+            if (running.get()) log("采音通道异常: $e")
         } finally {
             stop()
         }
     }
 
-    private fun isRootAvailable(): Boolean = hasRoot()
-
     private fun runRoot(cmd: String) {
         val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
         val out = p.inputStream.bufferedReader().readText()
         val rc = p.waitFor()
-        if (rc != 0) Log.w(TAG, "su cmd rc=$rc out=$out")
+        if (rc != 0) log("su cmd rc=$rc out=$out")
     }
 
     /** 放 dex 到 /data/local/tmp/livesub（uid1000 需可读），写启动脚本，后台起 helper。 */
