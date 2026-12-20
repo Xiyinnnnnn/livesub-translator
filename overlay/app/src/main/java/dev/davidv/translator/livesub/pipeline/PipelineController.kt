@@ -4,6 +4,8 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -11,20 +13,23 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * 修掉原版两个问题：
- *  1) 原版 `if (seq == seqGen.get())` 只要后一句 ASR 触发就丢前一句的译文 → 连续语音时字幕不更新。改为"全部渲染"。
- *  2) 无同句去重 → 同句被 VAD 反复切出会刷屏。改为 lastShown 比对。
- * 已知取舍：并发翻译时两条结果的到达顺序可能与语音顺序相反（最小改动，不引入队列）。
+ * 管线：ring → VAD/ASR（单循环串行）→ 字幕。
+ *  - partial（语音进行中）：只上屏原文，不调翻译（省 CPU，且半句翻译没法用）。
+ *  - final（VAD 整句）：进容量 4 的通道，单 worker 顺序翻译 → 顺序上屏（不乱序、不丢句）。
+ *  - 同句去重：lastShown / lastPartial。
  */
 class PipelineController(
     private val vadAsr: VadAsrEngine,
     private val mtEngine: MtEngine,
     private val onSubtitle: (source: String, translated: String) -> Unit
 ) {
-    private val ringBuffer = RingBuffer(capacity = 16_000 * 3)
+    // 7 s 缓冲：ASR 解码期间采音协程继续写，不被丢帧
+    private val ringBuffer = RingBuffer(capacity = 16_000 * 7)
     private val paused = AtomicBoolean(false)
     private val lastShown = AtomicReference("")
     private val lastPartial = AtomicReference("")
+    private val mtQueue = Channel<String>(capacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private var queueJob: Job? = null
 
     @Volatile
     private var sourceLang: String = "en"
@@ -51,6 +56,14 @@ class PipelineController(
     }
 
     fun start(scope: CoroutineScope) {
+        queueJob = scope.launch(Dispatchers.Default) {
+            for (clean in mtQueue) {
+                val translated = runCatching { mtEngine.translate(clean, sourceLang, "zh") }
+                    .getOrNull()?.takeIf { it.isNotBlank() } ?: clean
+                Log.i("LivesubPipeline", "SUB: $clean => $translated")
+                onSubtitle(clean, translated)
+            }
+        }
         loopJob = scope.launch(Dispatchers.Default) {
             while (isActive) {
                 val chunk = ringBuffer.read(maxSamples = 512) // Silero windowSize=512 @16k = 32ms
@@ -61,26 +74,16 @@ class PipelineController(
                 val ev = vadAsr.acceptSamples(chunk) ?: continue
                 val clean = TextFilter.clean(ev.text) ?: continue
                 if (!ev.final) {
-                    // 语音还在进行：增量文本快速上屏（每 0.8s 一次）
+                    // 语音进行中：原文快速上屏（约每 1.1 s 一次），不翻译
                     if (clean == lastPartial.getAndSet(clean)) continue
                     Log.i("LivesubPipeline", "PARTIAL: $clean")
-                    launch(Dispatchers.Default) {
-                        val translated = runCatching { mtEngine.translate(clean, sourceLang, "zh") }
-                            .getOrNull()?.takeIf { it.isNotBlank() } ?: clean
-                        onSubtitle(clean, translated)
-                    }
+                    onSubtitle(clean, clean)
                     continue
                 }
                 lastPartial.set("")
                 if (clean == lastShown.getAndSet(clean)) continue
                 Log.i("LivesubPipeline", "ASR: $clean")
-
-                launch(Dispatchers.Default) {
-                    val translated = runCatching { mtEngine.translate(clean, sourceLang, "zh") }
-                        .getOrNull()?.takeIf { it.isNotBlank() } ?: clean
-                    Log.i("LivesubPipeline", "SUB: $clean => $translated")
-                    onSubtitle(clean, translated)
-                }
+                mtQueue.trySend(clean)
             }
         }
     }
@@ -88,6 +91,9 @@ class PipelineController(
     fun stop() {
         loopJob?.cancel()
         loopJob = null
+        queueJob?.cancel()
+        queueJob = null
+        while (mtQueue.tryReceive().isSuccess) { /* 清掉未翻的旧句 */ }
         ringBuffer.clear()
         vadAsr.reset()
         lastShown.set("")

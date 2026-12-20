@@ -17,15 +17,13 @@ import java.io.Closeable
 
 /**
  * sherpa-onnx（Silero VAD + SenseVoice int8）封装。
- * 实时性改造：
- *  - VAD 切句更快：minSilence=0.25s / maxSpeech=2.5s（原来 0.4/5.5，一句话要等很久）
- *  - 语音进行中每 0.8s 拿当前累计缓冲做一次增量解码，先上屏（final=false），
- *    VAD 切出整句后再给 final=true 的终稿。
+ * 参数（2026-12-20 调研口径）：切句不再腰斩——minSilence=0.6s / minSpeech=0.25s / maxSpeech=5s；
+ * 语音进行中每 ~1.1s 做一次增量解码上屏原文（final=false），VAD 切出整句后给 final=true 终稿。
  */
 class VadAsrEngine(
     private val report: ModelManager.ModelReport,
     private val sampleRate: Int = 16_000,
-    private val numThreads: Int = 4
+    private val numThreads: Int = 2
 ) : Closeable {
 
     data class AsrEvent(val text: String, val final: Boolean)
@@ -43,9 +41,9 @@ class VadAsrEngine(
             sileroVadModelConfig = SileroVadModelConfig(
                 model = report.vadFile.absolutePath,
                 threshold = 0.5f,
-                minSilenceDuration = 0.25f,
-                minSpeechDuration = 0.15f,
-                maxSpeechDuration = 2.50f,
+                minSilenceDuration = 0.60f,
+                minSpeechDuration = 0.25f,
+                maxSpeechDuration = 5.00f,
                 windowSize = 512
             ),
             sampleRate = sampleRate,
@@ -104,7 +102,7 @@ class VadAsrEngine(
     /**
      * 送入 16kHz Float32 采样块。
      * - VAD 切出整句 → AsrEvent(final=true)
-     * - 语音进行中每 0.8s → AsrEvent(final=false)（当前阶段的临时文本，用于快速上屏）
+     * - 语音进行中每 ~1.1s → AsrEvent(final=false)（临时原文，只上屏不翻译）
      */
     fun acceptSamples(samples: FloatArray): AsrEvent? {
         vad.acceptWaveform(samples)
@@ -122,14 +120,14 @@ class VadAsrEngine(
         }
         if (vad.isSpeechDetected()) {
             partialBuf = concat(partialBuf, samples)
-            val maxSamples = sampleRate * 4
+            val maxSamples = sampleRate * 5
             if (partialBuf.size > maxSamples) {
                 partialBuf = partialBuf.copyOfRange(partialBuf.size - maxSamples, partialBuf.size)
             }
             val now = System.currentTimeMillis()
             if (partialBuf.size >= sampleRate / 2 &&
-                now - lastPartialAt >= 900 &&
-                partialBuf.size - lastPartialSize >= sampleRate * 7 / 10
+                now - lastPartialAt >= 1100 &&
+                partialBuf.size - lastPartialSize >= sampleRate * 9 / 10
             ) {
                 lastPartialAt = now
                 lastPartialSize = partialBuf.size
