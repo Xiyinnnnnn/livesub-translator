@@ -47,18 +47,19 @@ AudioMix / MediaProjection
 
 ## 安装与授权
 
-装完 APK 后给三项权限，再二选一给采音授权、下载模型：
+装完 APK 后给两项权限，再二选一给采音授权、下载模型：
 
 ```sh
 su -c 'pm grant dev.davidv.translator.livesub android.permission.RECORD_AUDIO'
-su -c 'appops set dev.davidv.translator.livesub PROJECT_MEDIA allow'
 su -c 'appops set dev.davidv.translator.livesub SYSTEM_ALERT_WINDOW allow'
 ```
 
+> `PROJECT_MEDIA` 不用手敲：**拿到特权后启动字幕时应用会自己授**——有 root 走 `su -c appops set <pkg> PROJECT_MEDIA allow`，只有 Shizuku（adb 授权）则走 `Shizuku.newProcess` 跑同一条命令（都在 `startForeground` 之前做，否则带 mediaProjection 的前台服务会被拒）。
+
 | 项 | 做法 |
 |---|---|
-| 采音 A | KernelSU 授权本应用 root |
-| 采音 B | 装 Shizuku（或 KernelSU 的 Sui），设置页「字幕」卡片点「请求 Shizuku」 |
+| 采音 A | KernelSU 授权本应用 root（启动字幕自动补 `PROJECT_MEDIA` appop）|
+| 采音 B | 装 Shizuku（或 KernelSU 的 Sui），设置页「字幕」卡片点「请求 Shizuku」（同样自动补 `PROJECT_MEDIA` appop）|
 | 模型 | 设置页「模型管理」选模型下载（SenseVoice int8 239 MB + Silero VAD 2.33 MB，hf-mirror），或 SAF 导入已有文件 |
 
 模型放 `Android/data/dev.davidv.translator.livesub/files/models/`，结构 `vad/silero_vad.onnx`、`asr/<model>/model.int8.onnx + tokens.txt`。
@@ -88,13 +89,13 @@ am start-foreground-service -n dev.davidv.translator.livesub/dev.davidv.translat
 
 | 路径 | 作用 |
 |---|---|
-| `overlay/` | 叠加到上游的新增/替换文件：livesub 包 15 个 kt、1 个 java、resources、`assets/capture-helper.dex` |
-| `apply_overlay.py` | 复制 overlay，改 `applicationId`、minSdk 24、加 sherpa/Shizuku 依赖、关 lintVital、Manifest 注册服务（FGS type `mediaPlayback\|mediaProjection`）与 ShizukuProvider、注入 `RECORD_AUDIO`、proguard keep `com.k2fsa.sherpa.onnx.**` 与 `ShizukuCaptureService`、把 `LivesubSettingsCard` 注入上游 `SettingsScreen` |
+| `overlay-phone/` / `overlay-tv/` | 两棵独立源码树：手机版（含悬浮窗/设置卡片/磁贴）与 TV 精简版（TvMainActivity + 悬浮字幕），`apply_overlay.py --tv` 选树 |
+| `apply_overlay.py` | 复制 overlay（`--tv` 选投影树），改 `applicationId`、minSdk 24、加 sherpa/Shizuku 依赖、关 lintVital、Manifest 注册服务（FGS type `mediaPlayback\|mediaProjection`）与 ShizukuProvider、注入 `RECORD_AUDIO`、proguard keep `com.k2fsa.sherpa.onnx.**` 与 `ShizukuCaptureService`、把 `LivesubSettingsCard` 注入上游 `SettingsScreen` |
 | `.github/workflows/build.yml` | CI：clone 上游 → apply_overlay → 取 AAR → docker build → `assembleNoAccessibilityRelease -PtargetAbi=arm64-v8a` → upload artifact，约 16–20 分钟 |
 
 ## 构建
 
-CI 在 push 到 `main` 或手动触发时跑，产物为 artifact `livesub-arm64-apk`。
+CI 在 push 到 `main` 或手动触发时跑，matrix `variant=[phone,tv]` 并行两个 job，产物为 artifact `livesub-phone-apk` / `livesub-tv-apk`。
 
 本地复现需 Linux + Docker：
 
