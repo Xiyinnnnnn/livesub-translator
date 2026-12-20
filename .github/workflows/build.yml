@@ -3,6 +3,10 @@ name: Build livesub APK (arm64, noAccessibility)
 on:
   push:
     branches: [ main ]
+    paths:
+      - 'overlay/**'
+      - 'apply_overlay.py'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
