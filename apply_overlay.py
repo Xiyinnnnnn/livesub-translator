@@ -108,6 +108,10 @@ def patch_manifest():
         a = '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n'
         assert a in t, "FGS mediaPlayback anchor not found"
         t = t.replace(a, a + '    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />\n', 1)
+    if "android.permission.RECORD_AUDIO" not in t:
+        a = '    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />\n'
+        assert a in t, "shizuku perm anchor not found"
+        t = t.replace(a, a + '    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n', 1)
     if "rikka.shizuku.ShizukuProvider" not in t:
         prov = ('        <provider\n'
                 '            android:name="rikka.shizuku.ShizukuProvider"\n'

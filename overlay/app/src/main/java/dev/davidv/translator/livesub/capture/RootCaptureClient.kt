@@ -47,15 +47,28 @@ class RootCaptureClient(
     fun start() {
         if (!running.compareAndSet(false, true)) return
         try {
+            // 无 root 且 Shizuku+RECORD_AUDIO 就绪 → App 进程内 MediaProjection 采音（不经 socket）
+            if (!hasRoot()) {
+                val shizuku = ShizukuPlaybackCapture(context, onPcmFrame)
+                if (shizuku.isReady()) {
+                    Log.i(TAG, "无 root，走 Shizuku MediaProjection 采音")
+                    try {
+                        shizuku.run { running.get() }
+                    } catch (e: Exception) {
+                        if (running.get()) Log.e(TAG, "Shizuku 采音失败", e)
+                    } finally {
+                        stop()
+                    }
+                    return
+                }
+            }
             val server = LocalServerSocket(socketName)
             serverSocket = server
             // 有 root 自己拉 helper；无 root（KSU 未授权）则等外部（Termux）起的 helper 连进来
             if (hasRoot()) {
                 deployAndLaunchHelper()
-            } else if (tryShizukuLaunch()) {
-                Log.i(TAG, "已通过 Shizuku 启动 helper")
             } else {
-                Log.w(TAG, "无 root/Shizuku，等待外部 helper 连接 socket=$socketName")
+                Log.w(TAG, "无 root/Shizuku 授权，等待外部 helper 连接 socket=$socketName")
             }
             val client = server.accept()
             clientSocket = client
@@ -72,30 +85,6 @@ class RootCaptureClient(
     }
 
     private fun isRootAvailable(): Boolean = hasRoot()
-
-    /** 无 root 时用 Shizuku（adb shell 权限）bind 自己的 UserService 跑 helper。 */
-    private fun tryShizukuLaunch(): Boolean = try {
-        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            false
-        } else {
-            val args = Shizuku.UserServiceArgs(
-                android.content.ComponentName(context, ShizukuCaptureService::class.java)
-            ).daemon(false).debuggable(false).version(1)
-            Shizuku.bindUserService(args, object : android.content.ServiceConnection {
-                override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {
-                    Log.i(TAG, "Shizuku UserService connected")
-                }
-
-                override fun onServiceDisconnected(name: android.content.ComponentName?) {
-                    Log.w(TAG, "Shizuku UserService disconnected")
-                }
-            })
-            true
-        }
-    } catch (t: Throwable) {
-        Log.w(TAG, "Shizuku 启动失败: $t")
-        false
-    }
 
     private fun runRoot(cmd: String) {
         val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()

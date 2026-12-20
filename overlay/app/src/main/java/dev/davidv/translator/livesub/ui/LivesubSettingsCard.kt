@@ -1,5 +1,6 @@
 package dev.davidv.translator.livesub.ui
 
+import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -147,6 +148,15 @@ fun LivesubSettingsCard() {
             var rootStatus by remember { mutableStateOf("root：检测中…") }
             var shizukuStatus by remember { mutableStateOf("Shizuku：检测中…") }
             val scope = rememberCoroutineScope()
+            var recordStatus by remember { mutableStateOf("录音权限：检测中…") }
+            val recordPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                recordStatus = if (granted) "录音权限：已授权" else "录音权限：被拒绝"
+            }
+            LaunchedEffect(Unit) {
+                recordStatus =
+                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                        "录音权限：已授权" else "录音权限：未授权"
+            }
             LaunchedEffect(Unit) {
                 rootStatus = if (withContext(Dispatchers.IO) { RootCaptureClient.hasRoot() }) "root：已授权" else "root：未授权"
                 shizukuStatus =
@@ -162,6 +172,7 @@ fun LivesubSettingsCard() {
             }
             Text(rootStatus, style = MaterialTheme.typography.bodyMedium)
             Text(shizukuStatus, style = MaterialTheme.typography.bodyMedium)
+            Text(recordStatus, style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = {
                     scope.launch {
@@ -189,9 +200,14 @@ fun LivesubSettingsCard() {
                         shizukuStatus = "Shizuku：调用失败（${t.message}）"
                     }
                 }) { Text("请求 Shizuku") }
+                TextButton(onClick = {
+                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                        recordStatus = "录音权限：已授权"
+                    else recordPerm.launch(Manifest.permission.RECORD_AUDIO)
+                }) { Text("请求录音权限") }
             }
             Text(
-                text = "采音按 root → Shizuku 顺序自动选通道",
+                text = "采音：有 root 走 helper；无 root 走 Shizuku(MediaProjection) 采音，需要录音权限",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
