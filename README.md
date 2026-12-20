@@ -54,12 +54,10 @@ su -c 'pm grant dev.davidv.translator.livesub android.permission.RECORD_AUDIO'
 su -c 'appops set dev.davidv.translator.livesub SYSTEM_ALERT_WINDOW allow'
 ```
 
-> `PROJECT_MEDIA` 不用手敲：**拿到特权后启动字幕时应用会自己授**——有 root 走 `su -c appops set <pkg> PROJECT_MEDIA allow`，只有 Shizuku（adb 授权）则走 `Shizuku.newProcess` 跑同一条命令（都在 `startForeground` 之前做，否则带 mediaProjection 的前台服务会被拒）。
-
 | 项 | 做法 |
 |---|---|
-| 采音 A | KernelSU 授权本应用 root（启动字幕自动补 `PROJECT_MEDIA` appop）|
-| 采音 B | 装 Shizuku（或 KernelSU 的 Sui），设置页「字幕」卡片点「请求 Shizuku」（同样自动补 `PROJECT_MEDIA` appop）|
+| 采音 A | KernelSU 授权本应用 root|
+| 采音 B | 装 Shizuku（或 KernelSU 的 Sui），设置页「字幕」卡片点「请求 Shizuku」|
 | 模型 | 设置页「模型管理」选模型下载（SenseVoice int8 239 MB + Silero VAD 2.33 MB，hf-mirror），或 SAF 导入已有文件 |
 
 模型放 `Android/data/dev.davidv.translator.livesub/files/models/`，结构 `vad/silero_vad.onnx`、`asr/<model>/model.int8.onnx + tokens.txt`。
