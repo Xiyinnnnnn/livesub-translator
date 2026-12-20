@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicReference
 class PipelineController(
     private val vadAsr: VadAsrEngine,
     private val mtEngine: MtEngine,
-    private val onSubtitle: (source: String, translated: String) -> Unit
+    private val onSubtitle: (source: String, translated: String, final: Boolean) -> Unit
 ) {
     // 7 s 缓冲：ASR 解码期间采音协程继续写，不被丢帧
     private val ringBuffer = RingBuffer(capacity = 16_000 * 7)
@@ -63,7 +63,7 @@ class PipelineController(
                 val translated = runCatching { mtEngine.translate(clean, sourceLang, "zh") }
                     .getOrNull()?.takeIf { it.isNotBlank() } ?: clean
                 Log.i("LivesubPipeline", "SUB: $clean => $translated")
-                onSubtitle(clean, translated)
+                onSubtitle(clean, translated, true)
             }
         }
         loopJob = scope.launch(Dispatchers.Default) {
@@ -79,7 +79,7 @@ class PipelineController(
                     // 语音进行中：原文快速上屏（约每 1.1 s 一次），不翻译
                     if (clean == lastPartial.getAndSet(clean)) continue
                     Log.i("LivesubPipeline", "PARTIAL: $clean")
-                    onSubtitle(clean, clean)
+                    onSubtitle(clean, clean, false)
                     continue
                 }
                 lastPartial.set("")

@@ -141,8 +141,9 @@ class SubtitleService : Service() {
             val pipe = PipelineController(
                 vadAsr = engine,
                 mtEngine = mtEngine,
-                onSubtitle = { source, translated ->
+                onSubtitle = { source, translated, final ->
                     ui.render(translated.ifBlank { source }, source)
+                    appendOutLog((if (final) "ASR" else "PARTIAL") + "\t" + source + "\t" + translated)
                 }
             ).also {
                 controller = it
@@ -171,6 +172,14 @@ class SubtitleService : Service() {
             val p = ProcessBuilder("su", "-c", "appops set $packageName PROJECT_MEDIA allow")
                 .redirectErrorStream(true).start()
             p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 识别/翻译结果落文件（极米 logcat 读不了，质量/延迟测试靠它）。 */
+    private fun appendOutLog(line: String) {
+        try {
+            java.io.File(filesDir, "livesub_out.log").appendText("${System.currentTimeMillis()} $line\n")
         } catch (_: Throwable) {
         }
     }
