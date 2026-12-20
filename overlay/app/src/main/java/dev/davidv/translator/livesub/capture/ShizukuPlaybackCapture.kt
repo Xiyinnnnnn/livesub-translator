@@ -53,6 +53,7 @@ class ShizukuPlaybackCapture(
 
     /** 阻塞循环；running 返回 false 结束。调用方放 IO 线程。 */
     fun run(running: () -> Boolean) {
+        log("Shizuku server: " + serverInfo())
         log("run: bindUserService 开始")
         val svc = bindUserService()
         log("UserService 已连接")
@@ -110,6 +111,11 @@ class ShizukuPlaybackCapture(
         }
     }
 
+    private fun serverInfo(): String = try {
+        "uid=" + Shizuku.getUid() + " ver=" + Shizuku.getVersion() +
+            " patch=" + Shizuku.getServerPatchVersion() + " selinux=" + Shizuku.getSELinuxContext()
+    } catch (t: Throwable) { "serverInfo 异常: " + t }
+
     private fun bindUserService(): IBinder {
         val latch = CountDownLatch(1)
         val ref = AtomicReference<IBinder?>(null)
@@ -131,7 +137,7 @@ class ShizukuPlaybackCapture(
             log("bindUserService 抛异常: $t")
             throw t
         }
-        if (!latch.await(8, TimeUnit.SECONDS)) throw IOException("Shizuku UserService 连接超时")
+        if (!latch.await(20, TimeUnit.SECONDS)) throw IOException("Shizuku UserService 连接超时")
         return ref.get() ?: throw IOException("Shizuku UserService 为空")
     }
 

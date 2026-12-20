@@ -89,10 +89,6 @@ def patch_manifest():
             android:exported="false"
             android:foregroundServiceType="mediaPlayback|mediaProjection" />
 
-        <service
-            android:name="dev.davidv.translator.livesub.capture.ShizukuCaptureService"
-            android:exported="false" />
-
     </application>"""
         assert "    </application>" in t, "application close not found"
         t = t.replace("    </application>", block, 1)
@@ -136,7 +132,14 @@ def patch_proguard():
             "-keep class com.k2fsa.sherpa.onnx.** { *; }\n"
         )
         p.write_text(t)
+    if "ShizukuCaptureService" not in t:
+        t += (
+            "\n# Shizuku UserService 由反射实例化：类必须实现 IBinder，构造 (Context) / 无参都要留\n"
+            "-keep class dev.davidv.translator.livesub.capture.ShizukuCaptureService { *; }\n"
+        )
+        p.write_text(t)
     print("[proguard] sherpa keep added")
+
 
 
 def patch_settings_screen():
