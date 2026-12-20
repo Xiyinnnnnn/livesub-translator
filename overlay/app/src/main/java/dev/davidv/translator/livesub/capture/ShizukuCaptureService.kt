@@ -26,7 +26,7 @@ class ShizukuCaptureService : Service() {
                     reply?.writeNoException()
                     reply?.writeStrongBinder(createProjectionBinder(uid, pkg))
                 } catch (t: Throwable) {
-                    reply?.writeException(t)
+                    reply?.writeException(if (t is Exception) t else RuntimeException(t))
                 }
                 return true
             }
