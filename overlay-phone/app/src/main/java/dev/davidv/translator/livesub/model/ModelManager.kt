@@ -57,14 +57,32 @@ class ModelManager(context: Context) {
 
     fun languagesOf(id: String): List<String> = LANGUAGES[id] ?: listOf("en")
 
+    private fun customKey(id: String) = "custom_langs_$id"
+
+    fun customLangsOf(id: String): List<String> =
+        prefs.getString(customKey(id), "")?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
+
+    fun addCustomLang(id: String, code: String) {
+        if (code.isBlank() || languagesOf(id).contains(code) || customLangsOf(id).contains(code)) return
+        prefs.edit().putString(customKey(id), (customLangsOf(id) + code).joinToString(",")).apply()
+    }
+
+    fun removeCustomLang(id: String, code: String) {
+        prefs.edit().putString(customKey(id), customLangsOf(id).filter { it != code }.joinToString(",")).apply()
+    }
+
+    fun allLangsOf(id: String): List<String> = languagesOf(id) + customLangsOf(id)
+
+    fun isDefaultLang(id: String, code: String): Boolean = languagesOf(id).contains(code)
+
     fun langOf(id: String): String {
-        val langs = languagesOf(id)
+        val langs = allLangsOf(id)
         val saved = prefs.getString("lang_$id", null) ?: prefs.getString(KEY_LANG, null)
         return if (saved != null && langs.contains(saved)) saved else langs.first()
     }
 
     fun setLang(id: String, code: String) {
-        if (languagesOf(id).contains(code)) prefs.edit().putString("lang_$id", code).apply()
+        if (allLangsOf(id).contains(code)) prefs.edit().putString("lang_$id", code).apply()
     }
 
     fun dirOf(id: String): File = File(root, "asr/$id")
@@ -115,11 +133,25 @@ class ModelManager(context: Context) {
             "dolphin-base" to listOf("zh", "en", "ja", "ko"),
         )
 
+        val CUSTOM_LANG_CHOICES = listOf("en", "ja", "ko", "zh", "fr", "de", "es", "ru", "pt", "it", "vi", "th", "id", "ar", "hi", "tr")
+
         fun langLabel(code: String): String = when (code) {
             "en" -> "英→中"
             "ja" -> "日→中"
             "ko" -> "韩→中"
             "zh" -> "中→中"
+            "fr" -> "法→中"
+            "de" -> "德→中"
+            "es" -> "西→中"
+            "ru" -> "俄→中"
+            "pt" -> "葡→中"
+            "it" -> "意→中"
+            "vi" -> "越→中"
+            "th" -> "泰→中"
+            "id" -> "印尼→中"
+            "ar" -> "阿→中"
+            "hi" -> "印地→中"
+            "tr" -> "土→中"
             else -> code
         }
 

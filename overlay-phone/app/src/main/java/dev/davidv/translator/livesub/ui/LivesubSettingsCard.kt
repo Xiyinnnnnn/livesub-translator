@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.davidv.translator.livesub.capture.RootCaptureClient
@@ -68,6 +70,7 @@ fun LivesubSettingsCard() {
     var refresh by remember { mutableStateOf(0) }
     var status by remember { mutableStateOf("") }
     var showModels by remember { mutableStateOf(false) }
+    var showLangDialog by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
@@ -89,21 +92,30 @@ fun LivesubSettingsCard() {
                 color = MaterialTheme.colorScheme.primary,
             )
             val activeId = remember(refresh) { manager.selectedId }
-            val activeLangs = remember(activeId) { manager.languagesOf(activeId) }
+            val activeLangs = remember(activeId, refresh) { manager.allLangsOf(activeId) }
             val activeLang = remember(activeId, refresh) { manager.langOf(activeId) }
             Text("翻译语言", style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (code in activeLangs) {
                     val sel = activeLang == code
+                    val custom = !manager.isDefaultLang(activeId, code)
                     PillBtn(
                         text = ModelManager.langLabel(code),
                         bg = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                         fg = if (sel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        onLongClick = if (custom) {
+                            {
+                                manager.removeCustomLang(activeId, code)
+                                if (activeLang == code) manager.setLang(activeId, manager.languagesOf(activeId).first())
+                                refresh++
+                            }
+                        } else null,
                     ) {
                         manager.setLang(activeId, code)
                         refresh++
                     }
                 }
+                PillBtn("＋", MaterialTheme.colorScheme.surfaceVariant) { showLangDialog = true }
             }
             Text("背景透明度 ${alpha}%", style = MaterialTheme.typography.bodyMedium)
             Slider(
@@ -216,6 +228,9 @@ fun LivesubSettingsCard() {
     if (showModels) {
         ModelManagerDialog(manager, onDismiss = { showModels = false; refresh++ })
     }
+    if (showLangDialog) {
+        LangAddDialog(manager, manager.selectedId, onAdd = { refresh++ }, onDismiss = { showLangDialog = false; refresh++ })
+    }
 }
 
 @Composable
@@ -223,15 +238,21 @@ private fun PillBtn(
     text: String,
     bg: Color,
     fg: Color = MaterialTheme.colorScheme.onSurface,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    ) { Text(text, color = fg, style = MaterialTheme.typography.bodyMedium) }
+    val base = Modifier.clip(RoundedCornerShape(10.dp)).background(bg)
+    val mod =
+        if (onLongClick != null) {
+            base.pointerInput(Unit) {
+                detectTapGestures(onTap = { onClick() }, onLongPress = { onLongClick() })
+            }
+        } else {
+            base.clickable { onClick() }
+        }
+    Box(modifier = mod.padding(horizontal = 14.dp, vertical = 8.dp)) {
+        Text(text, color = fg, style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 @Composable
@@ -247,6 +268,39 @@ private fun CheckRow(text: String, ok: Boolean) {
         Spacer(Modifier.width(8.dp))
         Text(text, style = MaterialTheme.typography.bodyMedium)
     }
+}
+
+@Composable
+private fun LangAddDialog(manager: ModelManager, modelId: String, onAdd: () -> Unit, onDismiss: () -> Unit) {
+    var tick by remember { mutableStateOf(0) }
+    val have = remember(tick) { manager.allLangsOf(modelId) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("新增翻译语言") },
+        text = {
+            Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                for (code in ModelManager.CUSTOM_LANG_CHOICES) {
+                    val added = have.contains(code)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Checkbox(
+                            checked = added,
+                            onCheckedChange = { on ->
+                                if (on) manager.addCustomLang(modelId, code) else manager.removeCustomLang(modelId, code)
+                                tick++
+                                onAdd()
+                            },
+                        )
+                        Text(ModelManager.langLabel(code), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+            }
+        },
+        confirmButton = { PillBtn("关闭", MaterialTheme.colorScheme.surfaceVariant, onClick = onDismiss) },
+    )
 }
 
 @Composable

@@ -65,6 +65,7 @@ class SubtitleService : Service() {
         // 实测：先做 su 探测再 startForeground → RemoteServiceException$ForegroundServiceDidNotStartInTimeException
         val notif = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ensureProjectMediaAppOp()
             startForeground(
                 NOTIF_ID, notif,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
@@ -160,6 +161,17 @@ class SubtitleService : Service() {
             ui.render("初始化失败：${e.message}", null)
             stopPipeline()
             stopSelf()
+        }
+    }
+
+
+    /** 有 su 就自己把 PROJECT_MEDIA appop 授上（否则带 mediaProjection 的 FGS 会被拒崩掉）。 */
+    private fun ensureProjectMediaAppOp() {
+        try {
+            val p = ProcessBuilder("su", "-c", "appops set $packageName PROJECT_MEDIA allow")
+                .redirectErrorStream(true).start()
+            p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (_: Throwable) {
         }
     }
 
