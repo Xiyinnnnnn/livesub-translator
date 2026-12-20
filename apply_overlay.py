@@ -69,10 +69,20 @@ def patch_manifest():
         t = t.replace(a, a +
             '\n\n    <uses-feature\n        android:name="android.hardware.touchscreen"\n        android:required="false" />'
             '\n    <uses-feature\n        android:name="android.software.leanback"\n        android:required="false" />', 1)
-    if "LEANBACK_LAUNCHER" not in t:
-        m = re.search(r'( *)<category android:name="android\.intent\.category\.LAUNCHER" />', t)
-        assert m, "LAUNCHER category not found"
-        t = t[:m.end()] + '\n' + m.group(1) + '<category android:name="android.intent.category.LEANBACK_LAUNCHER" />' + t[m.end():]
+    # TV 专用首页：遥控器可操作、只有字幕（MainActivity 的翻译 UI 不适合 TV）
+    if "livesub.ui.TvMainActivity" not in t:
+        act = ('\n        <activity\n'
+               '            android:name="dev.davidv.translator.livesub.ui.TvMainActivity"\n'
+               '            android:exported="true"\n'
+               '            android:label="@string/tile_subtitle_label"\n'
+               '            android:theme="@style/Theme.Translator">\n'
+               '            <intent-filter>\n'
+               '                <action android:name="android.intent.action.MAIN" />\n'
+               '                <category android:name="android.intent.category.LAUNCHER" />\n'
+               '                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />\n'
+               '            </intent-filter>\n'
+               '        </activity>\n')
+        t = t.replace("    </application>", act + "    </application>", 1)
 
     # 加前端服务媒体播放权限
     if "FOREGROUND_SERVICE_MEDIA_PLAYBACK" not in t:

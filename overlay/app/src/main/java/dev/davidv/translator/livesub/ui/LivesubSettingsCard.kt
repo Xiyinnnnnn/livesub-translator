@@ -55,7 +55,7 @@ fun LivesubSettingsCard() {
     val manager = remember(context) { ModelManager(context) }
     var alpha by remember { mutableStateOf(prefs.getInt("bg_alpha", 88)) }
     var font by remember { mutableStateOf(prefs.getInt("font_sp", SubtitleOverlay.defaultFontSp(context))) }
-    var threads by remember { mutableStateOf(prefs.getInt("asr_num_threads", 2)) }
+    var threads by remember { mutableStateOf(prefs.getInt("asr_num_threads", if (SubtitleOverlay.isTv(context)) 1 else 2)) }
     var refresh by remember { mutableStateOf(0) }
     var status by remember { mutableStateOf("") }
     var showModels by remember { mutableStateOf(false) }
@@ -115,7 +115,7 @@ fun LivesubSettingsCard() {
                 },
                 valueRange = 12f..44f,
             )
-            Text("识别线程数 ${threads}（默认 2；调高反而和翻译/采音抢核）", style = MaterialTheme.typography.bodyMedium)
+            Text("识别线程数 ${threads}", style = MaterialTheme.typography.bodyMedium)
             Slider(
                 value = threads.toFloat(),
                 onValueChange = {
@@ -145,7 +145,7 @@ fun LivesubSettingsCard() {
             }
 
             Text(
-                text = "实时字幕（投影/TV 上无磁贴：在这里启停）",
+                text = "实时字幕",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -183,12 +183,6 @@ fun LivesubSettingsCard() {
                     running = SubtitleService.isRunning
                 }) { Text("刷新状态") }
             }
-            Text(
-                text = "投影上：无 root/Shizuku 时由手机 adb 拉 helper 采音；内存紧张建议切 82 MB 的 Paraformer small。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
             Text(
                 text = "采音授权（root 或 Shizuku 二选一）",
                 style = MaterialTheme.typography.titleMedium,
