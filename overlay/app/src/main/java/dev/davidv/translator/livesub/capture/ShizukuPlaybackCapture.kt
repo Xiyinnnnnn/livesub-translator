@@ -115,6 +115,8 @@ class ShizukuPlaybackCapture(
         val ref = AtomicReference<IBinder?>(null)
         val args = Shizuku.UserServiceArgs(ComponentName(context, ShizukuCaptureService::class.java))
             .daemon(false).debuggable(false).version(1)
+            .tag("livesub")
+            .processNameSuffix("livesub_capture")
         try {
             Shizuku.bindUserService(args, object : ServiceConnection {
                 override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
