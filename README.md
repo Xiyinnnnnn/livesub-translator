@@ -9,7 +9,8 @@
 
 | 环节 | 选型 | 关键点 |
 |---|---|---|
-| 采音（自动切换） | 有 root：AudioMix 在 uid 1000 由 `app_process64` 起 helper dex，经抽象 socket 回传；无 root：Shizuku UserService 代调 `createProjection`，App 进程内 AudioRecord 采 USAGE_MEDIA | A 直接 16 kHz 单声道；B 需录音权限 + `appops PROJECT_MEDIA allow`；两路均真机实测出字幕 |
+| 采音 A | AudioMix 在 uid 1000 由 `app_process64` 起 helper dex，经抽象 socket 回传 | AudioMix 直接输出 16 kHz 单声道，无需重采样 |
+| 采音 B | Shizuku UserService 调 `createProjection`，App 进程内 AudioPlaybackCapture | USAGE_MEDIA，实验性 |
 | VAD | sherpa-onnx 2.0.4 Silero VAD | 短切句参数 0.25 / 2.5 / 0.15 |
 | ASR | SenseVoice int8；同一套引擎兼容 paraformer / whisper / dolphin 配置 | 语音进行中每 0.8 s 增量解码，partial 先上屏，final 替换，同句去重 |
 | 翻译 | 上游 slimt 引擎，`Application.translationService.translate` | src == dst 时直通 |
@@ -32,8 +33,8 @@ AudioMix / MediaProjection
 | 模块 | 文件 | 职责 |
 |---|---|---|
 | capture | `CaptureHelperMain.java` | uid 1000 helper，注册 AudioMix 并写抽象 socket |
-| capture | `RootCaptureClient.kt` | 自动选通道：有 root 走 helper socket；无 root 走 Shizuku MediaProjection；都没有则等外部 helper |
-| capture | `ShizukuCaptureService.kt` / `ShizukuPlaybackCapture.kt` | UserService（Binder 子类 + Context 构造）代调 `createProjection`，App 进程内建 AudioRecord |
+| capture | `RootCaptureClient.kt` | 有 root 起 helper 连 socket；无 root 且 Shizuku 可用则转 App 内采音 |
+| capture | `ShizukuCaptureService.kt` / `ShizukuPlaybackCapture.kt` | 代理 `createProjection` + `AudioPlaybackCaptureConfiguration` |
 | capture | `PcmFrameDecoder.kt` | `[4B LE len][PCM16 LE]` 帧解析 |
 | pipeline | `RingBuffer.kt` / `VadAsrEngine.kt` / `PipelineController.kt` | 缓冲、VAD+ASR、事件合并 |
 | pipeline | `SlimtMtEngine.kt` / `MtEngine.kt` / `TextFilter.kt` | 上游翻译桥接、文本过滤 |
@@ -78,7 +79,7 @@ sed -n '/Download sherpa/,/Build APK/p' .github/workflows/build.yml   # 参考�
 
 ## 运行
 
-采音通道自动切换：有 root 优先 root（KernelSU 允许本应用）；无 root 时走 Shizuku（系统有 Shizuku/Sui 服务 + 设置页「请求 Shizuku」+ 录音权限）。Shizuku 通道还要一次性 `appops set dev.davidv.translator.livesub PROJECT_MEDIA allow`（root 或 adb 执行）。
+授权采音二选一：KernelSU 允许本应用，或安装 Shizuku 后设置页点「请求 Shizuku」并授予录音权限。
 
 启动：
 
@@ -92,5 +93,5 @@ am start-foreground-service -n dev.davidv.translator.livesub/dev.davidv.translat
 ## 限制
 
 - 日→中、韩→中依赖上游语言包，缺包回退原文
-- Shizuku 采音只覆盖 USAGE_MEDIA 播放，且不捕获本应用自身 uid 的播放
+- Shizuku 采音未在真机打通，当前可用通道是 root
 - 覆盖安装需要同一签名 key
