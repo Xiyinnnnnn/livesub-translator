@@ -24,15 +24,16 @@ APP_ID = "dev.davidv.translator.livesub"
 
 
 def copy_overlay():
-    src_root = HERE / "overlay"
+    roots = [HERE / "overlay"] + ([HERE / "overlay-tv"] if TV else [])
     n = 0
-    for f in sorted(src_root.rglob("*")):
-        if f.is_file():
-            dst = UP / f.relative_to(src_root)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(f, dst)
-            n += 1
-    print(f"[overlay] copied {n} files")
+    for src_root in roots:
+        for f in sorted(src_root.rglob("*")):
+            if f.is_file():
+                dst = UP / f.relative_to(src_root)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, dst)
+                n += 1
+    print(f"[overlay] copied {n} files (tv={TV})")
 
 
 def patch_gradle():
@@ -65,15 +66,15 @@ def patch_manifest():
 
     # 保留 INTERNET/CAMERA：用户要词典下载可用（之前删过导致下载不可用，已回退）
 
-    # TV / 投影适配：触摸屏与 leanback 都声明为非必需（否则 TV 会被隐式过滤），并加 LEANBACK_LAUNCHER 入口
-    if "android.hardware.touchscreen" not in t:
+    # TV / 投影专属（仅 TV 包）：触摸屏/leanback 非必需 + TV 专用首页入口；普通安卓包一律不碰
+    if TV and "android.hardware.touchscreen" not in t:
         a = '        android:name="android.hardware.camera"\n        android:required="false" />'
         assert a in t, "camera feature anchor not found"
         t = t.replace(a, a +
             '\n\n    <uses-feature\n        android:name="android.hardware.touchscreen"\n        android:required="false" />'
             '\n    <uses-feature\n        android:name="android.software.leanback"\n        android:required="false" />', 1)
     # TV 专用首页：遥控器可操作、只有字幕（MainActivity 的翻译 UI 不适合 TV）
-    if "livesub.ui.TvMainActivity" not in t:
+    if TV and "livesub.ui.TvMainActivity" not in t:
         act = ('\n        <activity\n'
                '            android:name="dev.davidv.translator.livesub.ui.TvMainActivity"\n'
                '            android:exported="true"\n'
