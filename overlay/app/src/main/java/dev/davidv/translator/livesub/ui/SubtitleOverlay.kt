@@ -90,6 +90,7 @@ class SubtitleOverlay(
             if (root != null) return@post
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
                 setPadding(dp(14), dp(6), dp(10), dp(12))
             }
             val bar = LinearLayout(context).apply {
@@ -108,6 +109,9 @@ class SubtitleOverlay(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp.toFloat())
                 maxLines = 3
                 includeFontPadding = false
+                gravity = Gravity.START
+                textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
                 text = "字幕已就绪（等待音频）"
             }
             card.addView(tvTranslated)

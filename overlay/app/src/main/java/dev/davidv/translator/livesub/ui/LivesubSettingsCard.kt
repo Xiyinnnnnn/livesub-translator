@@ -50,6 +50,7 @@ fun LivesubSettingsCard() {
     val manager = remember(context) { ModelManager(context) }
     var alpha by remember { mutableStateOf(prefs.getInt("bg_alpha", 88)) }
     var font by remember { mutableStateOf(prefs.getInt("font_sp", 18)) }
+    var threads by remember { mutableStateOf(prefs.getInt("asr_threads", 4)) }
     var refresh by remember { mutableStateOf(0) }
     var status by remember { mutableStateOf("") }
     var showModels by remember { mutableStateOf(false) }
@@ -108,6 +109,16 @@ fun LivesubSettingsCard() {
                     prefs.edit().putInt("font_sp", font).apply()
                 },
                 valueRange = 12f..28f,
+            )
+            Text("识别线程数 ${threads}（越大越快但更吃 CPU）", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = threads.toFloat(),
+                onValueChange = {
+                    threads = it.roundToInt()
+                    prefs.edit().putInt("asr_threads", threads).apply()
+                },
+                valueRange = 1f..6f,
+                steps = 4,
             )
 
             Text(

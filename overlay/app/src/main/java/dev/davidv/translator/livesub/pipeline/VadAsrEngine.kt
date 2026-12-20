@@ -25,7 +25,7 @@ import java.io.Closeable
 class VadAsrEngine(
     private val report: ModelManager.ModelReport,
     private val sampleRate: Int = 16_000,
-    private val numThreads: Int = 2
+    private val numThreads: Int = 4
 ) : Closeable {
 
     data class AsrEvent(val text: String, val final: Boolean)
@@ -34,6 +34,7 @@ class VadAsrEngine(
     private val recognizer: OfflineRecognizer
     private var partialBuf = FloatArray(0)
     private var lastPartialAt = 0L
+    private var lastPartialSize = 0
 
     init {
         require(report.isComplete) { "缺少 VAD 或 SenseVoice 模型文件: ${report.root}" }
@@ -115,18 +116,23 @@ class VadAsrEngine(
         }
         if (latest != null) {
             partialBuf = FloatArray(0)
+            lastPartialSize = 0
             val text = decode(latest)
             return if (text.isBlank()) null else AsrEvent(text, true)
         }
         if (vad.isSpeechDetected()) {
             partialBuf = concat(partialBuf, samples)
-            val maxSamples = sampleRate * 5
+            val maxSamples = sampleRate * 4
             if (partialBuf.size > maxSamples) {
                 partialBuf = partialBuf.copyOfRange(partialBuf.size - maxSamples, partialBuf.size)
             }
             val now = System.currentTimeMillis()
-            if (partialBuf.size >= sampleRate / 2 && now - lastPartialAt >= 800) {
+            if (partialBuf.size >= sampleRate / 2 &&
+                now - lastPartialAt >= 900 &&
+                partialBuf.size - lastPartialSize >= sampleRate * 7 / 10
+            ) {
                 lastPartialAt = now
+                lastPartialSize = partialBuf.size
                 val text = decode(partialBuf)
                 if (text.isNotBlank()) return AsrEvent(text, false)
             }
@@ -158,6 +164,7 @@ class VadAsrEngine(
         vad.reset()
         partialBuf = FloatArray(0)
         lastPartialAt = 0L
+        lastPartialSize = 0
     }
 
     override fun close() {

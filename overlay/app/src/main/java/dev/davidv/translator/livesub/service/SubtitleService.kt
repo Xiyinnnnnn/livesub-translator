@@ -96,7 +96,10 @@ class SubtitleService : Service() {
 
     private fun initPipeline(models: ModelManager.ModelReport, ui: SubtitleOverlay) {
         try {
-            val engine = VadAsrEngine(models).also { vadAsr = it }
+            val threads = getSharedPreferences("livesub_ui", MODE_PRIVATE)
+                .getInt("asr_threads", 4)
+                .coerceIn(1, 6)
+            val engine = VadAsrEngine(models, numThreads = threads).also { vadAsr = it }
             val app = application as TranslatorApplication
             val translateFn: suspend (String, String, String) -> String = { text, src, dst ->
                 if (src == dst) {
