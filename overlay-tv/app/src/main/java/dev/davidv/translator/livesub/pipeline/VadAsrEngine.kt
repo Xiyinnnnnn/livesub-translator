@@ -23,7 +23,9 @@ import java.io.Closeable
 class VadAsrEngine(
     private val report: ModelManager.ModelReport,
     private val sampleRate: Int = 16_000,
-    private val numThreads: Int = 2
+    private val numThreads: Int = 2,
+    private val partialIntervalMs: Long = 1100,
+    private val partialMaxSeconds: Int = 5
 ) : Closeable {
 
     data class AsrEvent(val text: String, val final: Boolean)
@@ -121,13 +123,13 @@ class VadAsrEngine(
         }
         if (vad.isSpeechDetected()) {
             partialBuf = concat(partialBuf, samples)
-            val maxSamples = sampleRate * 5
+            val maxSamples = sampleRate * partialMaxSeconds
             if (partialBuf.size > maxSamples) {
                 partialBuf = partialBuf.copyOfRange(partialBuf.size - maxSamples, partialBuf.size)
             }
             val now = System.currentTimeMillis()
             if (partialBuf.size >= sampleRate / 2 &&
-                now - lastPartialAt >= 1100 &&
+                now - lastPartialAt >= partialIntervalMs &&
                 partialBuf.size - lastPartialSize >= sampleRate * 9 / 10
             ) {
                 lastPartialAt = now

@@ -103,7 +103,7 @@ class SubtitleService : Service() {
             val threads = getSharedPreferences("livesub_ui", MODE_PRIVATE)
                 .getInt("asr_num_threads", 1)
                 .coerceIn(1, 4)
-            val engine = VadAsrEngine(models, numThreads = threads).also { vadAsr = it }
+            val engine = VadAsrEngine(models, numThreads = threads, partialIntervalMs = 2500, partialMaxSeconds = 3).also { vadAsr = it }
             val app = application as TranslatorApplication
             val translateFn: suspend (String, String, String) -> String = { text, src, dst ->
                 if (src == dst) {
