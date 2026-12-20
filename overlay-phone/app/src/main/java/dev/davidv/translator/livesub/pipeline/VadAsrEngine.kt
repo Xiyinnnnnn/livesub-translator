@@ -104,6 +104,7 @@ class VadAsrEngine(
      * - VAD 切出整句 → AsrEvent(final=true)
      * - 语音进行中每 ~1.1s → AsrEvent(final=false)（临时原文，只上屏不翻译）
      */
+    @Synchronized
     fun acceptSamples(samples: FloatArray): AsrEvent? {
         vad.acceptWaveform(samples)
         var latest: FloatArray? = null
@@ -172,6 +173,7 @@ class VadAsrEngine(
         return out
     }
 
+    @Synchronized
     fun reset() {
         vad.reset()
         partialBuf = FloatArray(0)
@@ -179,6 +181,7 @@ class VadAsrEngine(
         lastPartialSize = 0
     }
 
+    @Synchronized
     override fun close() {
         vad.release()
         recognizer.release()
