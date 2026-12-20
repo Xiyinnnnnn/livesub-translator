@@ -101,7 +101,7 @@ class SubtitleService : Service() {
     private fun initPipeline(models: ModelManager.ModelReport, ui: SubtitleOverlay) {
         try {
             val threads = getSharedPreferences("livesub_ui", MODE_PRIVATE)
-                .getInt("asr_num_threads", if (SubtitleOverlay.isTv(this)) 1 else 2)
+                .getInt("asr_num_threads", 2)
                 .coerceIn(1, 4)
             val engine = VadAsrEngine(models, numThreads = threads).also { vadAsr = it }
             val app = application as TranslatorApplication

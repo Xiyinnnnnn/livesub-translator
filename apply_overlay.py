@@ -24,16 +24,15 @@ APP_ID = "dev.davidv.translator.livesub"
 
 
 def copy_overlay():
-    roots = [HERE / "overlay"] + ([HERE / "overlay-tv"] if TV else [])
+    src_root = HERE / ("overlay-tv" if TV else "overlay-phone")
     n = 0
-    for src_root in roots:
-        for f in sorted(src_root.rglob("*")):
-            if f.is_file():
-                dst = UP / f.relative_to(src_root)
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(f, dst)
-                n += 1
-    print(f"[overlay] copied {n} files (tv={TV})")
+    for f in sorted(src_root.rglob("*")):
+        if f.is_file():
+            dst = UP / f.relative_to(src_root)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, dst)
+            n += 1
+    print(f"[overlay] copied {n} files from {src_root.name}")
 
 
 def patch_gradle():
@@ -199,5 +198,6 @@ copy_overlay()
 patch_gradle()
 patch_manifest()
 patch_proguard()
-patch_settings_screen()
-print("apply_overlay done")
+if not TV:
+    patch_settings_screen()
+print("apply_overlay done (tv=%s)" % TV)

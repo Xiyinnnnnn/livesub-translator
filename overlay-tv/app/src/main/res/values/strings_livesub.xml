@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tile_translate_label">翻译</string>
+    <string name="tile_subtitle_label">实时字幕</string>
+    <string name="livesub_channel_name">实时字幕服务</string>
+    <string name="livesub_running">正在本地离线生成字幕</string>
+    <string name="livesub_err_no_root">采音未授权：请在「字幕」设置里授予 Shizuku 或 root</string>
+    <string name="livesub_err_no_overlay">请先授予悬浮窗权限</string>
+    <string name="livesub_err_no_models">缺少 VAD 或 SenseVoice 模型文件，请先 adb push</string>
+</resources>

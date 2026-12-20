@@ -92,7 +92,7 @@ private fun TvHome() {
     val scope = rememberCoroutineScope()
 
     var tick by remember { mutableStateOf(0) }
-    var font by remember { mutableStateOf(prefs.getInt("font_sp", SubtitleOverlay.defaultFontSp(context))) }
+    var font by remember { mutableStateOf(prefs.getInt("font_sp", 34)) }
     var alpha by remember { mutableStateOf(prefs.getInt("bg_alpha", 88)) }
     var running by remember { mutableStateOf(SubtitleService.isRunning) }
     var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
