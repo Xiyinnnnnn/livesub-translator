@@ -333,7 +333,7 @@ private fun ModelManagerDialog(manager: ModelManager, onDismiss: () -> Unit) {
     )
 }
 
-private suspend fun downloadOne(
+internal suspend fun downloadOne(
     url: String,
     dest: File,
     name: String,
@@ -377,7 +377,7 @@ private suspend fun downloadOne(
     }
 }
 
-private suspend fun downloadCandidate(
+internal suspend fun downloadCandidate(
     manager: ModelManager,
     c: ModelManager.Candidate,
     onProgress: (String) -> Unit,
