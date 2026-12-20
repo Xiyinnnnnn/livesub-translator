@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -100,6 +102,9 @@ private fun TvHome() {
     var dlState by remember { mutableStateOf("") }
     var dlId by remember { mutableStateOf("") }
     var dlProgress by remember { mutableStateOf(0f) }
+    var showModels by remember { mutableStateOf(false) }
+    var posX by remember { mutableStateOf(prefs.getInt("tv_sub_x", 50)) }
+    var posY by remember { mutableStateOf(prefs.getInt("tv_sub_y", 80)) }
 
     val report = remember(tick) { manager.checkModels() }
     val langs = remember(tick, report.modelId) { manager.languagesOf(report.modelId) }
@@ -187,6 +192,28 @@ private fun TvHome() {
             }
         }
 
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("字幕位置", fontSize = 24.sp)
+            TvBtn("▲", Modifier.height(62.dp).width(88.dp)) {
+                posY = (posY - 2).coerceIn(20, 96)
+                prefs.edit().putInt("tv_sub_y", posY).apply()
+            }
+            TvBtn("▼", Modifier.height(62.dp).width(88.dp)) {
+                posY = (posY + 2).coerceIn(20, 96)
+                prefs.edit().putInt("tv_sub_y", posY).apply()
+            }
+            TvBtn("◀", Modifier.height(62.dp).width(88.dp)) {
+                posX = (posX - 2).coerceIn(10, 90)
+                prefs.edit().putInt("tv_sub_x", posX).apply()
+            }
+            TvBtn("▶", Modifier.height(62.dp).width(88.dp)) {
+                posX = (posX + 2).coerceIn(10, 90)
+                prefs.edit().putInt("tv_sub_x", posX).apply()
+            }
+            Spacer(Modifier.width(12.dp))
+            Text("X $posX  Y $posY", fontSize = 22.sp, color = DIM_TEXT)
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("翻译语言", fontSize = 24.sp)
             for (code in langs) {
@@ -213,44 +240,69 @@ private fun TvHome() {
             }
         }
 
-        Text("字幕模型", fontSize = 24.sp)
-        for (c in ModelManager.CANDIDATES) {
-            val dir = manager.dirOf(c.id)
-            val installed = c.files.all { File(dir, it.name).isFile }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("${c.title} · ${c.subtitle}", fontSize = 21.sp, modifier = Modifier.width(540.dp))
-                when {
-                    installed && manager.selectedId == c.id ->
-                        Text("✓ 当前", fontSize = 22.sp, color = Color(0xFF8BC34A))
-                    installed -> TvBtn("设为当前", Modifier.height(56.dp)) {
-                        manager.selectedId = c.id
-                        tick++
-                    }
-                    dlId == c.id -> Text("下载中…", fontSize = 21.sp, color = DIM_TEXT)
-                    else -> TvBtn("下载", Modifier.height(56.dp)) {
-                        scope.launch {
-                            dlId = c.id
-                            dlProgress = 0f
-                            dlState = "下载中… ${c.title}"
-                            val ok = downloadCandidate(manager, c) { msg, f ->
-                                dlState = msg
-                                dlProgress = f
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            TvBtn("模型：${report.modelId}", Modifier.height(62.dp)) { showModels = true }
+            if (!report.isComplete) Text("缺模型", fontSize = 22.sp, color = Color(0xFFEF5350))
+        }
+    }
+
+    if (showModels) {
+        TvModelDialog(manager, onDismiss = { showModels = false; tick++ })
+    }
+}
+
+@Composable
+private fun TvModelDialog(manager: ModelManager, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableStateOf(0) }
+    var dlState by remember { mutableStateOf("") }
+    var dlId by remember { mutableStateOf("") }
+    var dlProgress by remember { mutableStateOf(0f) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF1C1B1F),
+        title = { Text("字幕模型", fontSize = 30.sp, color = Color(0xFFD0BCFF)) },
+        text = {
+            Column(modifier = Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
+                for (c in ModelManager.CANDIDATES) {
+                    val dir = manager.dirOf(c.id)
+                    val installed = c.files.all { File(dir, it.name).isFile }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Text("${c.title} · ${c.subtitle}", fontSize = 21.sp, color = Color(0xFFE6E1E5), modifier = Modifier.width(520.dp))
+                        when {
+                            installed && manager.selectedId == c.id ->
+                                Text("✓ 当前", fontSize = 22.sp, color = Color(0xFF8BC34A))
+                            installed -> TvBtn("设为当前", Modifier.height(56.dp)) {
+                                manager.selectedId = c.id
+                                tick++
                             }
-                            dlId = ""
-                            dlState = if (ok) "${c.title} 下载完成" else "${c.title} 下载失败"
-                            tick++
+                            dlId == c.id -> Text("下载中…", fontSize = 21.sp, color = DIM_TEXT)
+                            else -> TvBtn("下载", Modifier.height(56.dp)) {
+                                scope.launch {
+                                    dlId = c.id
+                                    dlProgress = 0f
+                                    dlState = "下载中… ${c.title}"
+                                    val ok = downloadCandidate(manager, c) { msg, f ->
+                                        dlState = msg
+                                        dlProgress = f
+                                    }
+                                    dlId = ""
+                                    dlState = if (ok) "${c.title} 下载完成" else "${c.title} 下载失败"
+                                    tick++
+                                }
+                            }
                         }
                     }
+                    if (dlId == c.id) {
+                        LinearProgressIndicator(progress = { dlProgress }, modifier = Modifier.width(520.dp))
+                    }
                 }
+                if (dlState.isNotBlank()) Text(dlState, fontSize = 20.sp, color = DIM_TEXT)
             }
-            if (dlId == c.id) {
-                LinearProgressIndicator(
-                    progress = { dlProgress },
-                    modifier = Modifier.width(540.dp),
-                )
-            }
-        }
-
-        if (dlState.isNotBlank()) Text(dlState, fontSize = 20.sp, color = DIM_TEXT)
-    }
+        },
+        confirmButton = { TvBtn("关闭", Modifier.height(56.dp), onClick = onDismiss) },
+    )
 }

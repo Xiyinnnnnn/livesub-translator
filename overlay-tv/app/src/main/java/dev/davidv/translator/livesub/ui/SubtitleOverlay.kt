@@ -26,7 +26,11 @@ class SubtitleOverlay(
         private const val PREFS = "livesub_ui"
         private const val KEY_ALPHA = "bg_alpha"
         private const val KEY_FONT = "font_sp"
+        private const val KEY_POS_X = "tv_sub_x"
+        private const val KEY_POS_Y = "tv_sub_y"
         private const val DEFAULT_FONT = 34
+        private const val DEFAULT_POS_X = 50
+        private const val DEFAULT_POS_Y = 80
     }
 
     private val wm = context.getSystemService(WindowManager::class.java)
@@ -37,6 +41,8 @@ class SubtitleOverlay(
         private set
     private var bgAlphaPercent: Int = prefs.getInt(KEY_ALPHA, 88)
     private var fontSp: Int = prefs.getInt(KEY_FONT, DEFAULT_FONT)
+    private var posX: Int = prefs.getInt(KEY_POS_X, DEFAULT_POS_X)
+    private var posY: Int = prefs.getInt(KEY_POS_Y, DEFAULT_POS_Y)
 
     private var tv: TextView? = null
 
@@ -60,6 +66,14 @@ class SubtitleOverlay(
                 bgAlphaPercent = sp.getInt(KEY_ALPHA, bgAlphaPercent)
                 mainHandler.post { applyBackground() }
             }
+            KEY_POS_X -> {
+                posX = sp.getInt(KEY_POS_X, DEFAULT_POS_X)
+                mainHandler.post { applyPosition() }
+            }
+            KEY_POS_Y -> {
+                posY = sp.getInt(KEY_POS_Y, DEFAULT_POS_Y)
+                mainHandler.post { applyPosition() }
+            }
         }
     }
 
@@ -81,7 +95,7 @@ class SubtitleOverlay(
             }
             tv = t
             applyBackground()
-            layoutParams.y = (dm.heightPixels * 0.80f).toInt()
+            applyPosition()
             wm.addView(t, layoutParams)
             prefs.registerOnSharedPreferenceChangeListener(prefListener)
         }
@@ -97,6 +111,13 @@ class SubtitleOverlay(
             tv = null
             prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
         }
+    }
+
+    private fun applyPosition() {
+        val dm = context.resources.displayMetrics
+        layoutParams.x = ((posX - 50) * dm.widthPixels / 100f).toInt()
+        layoutParams.y = (dm.heightPixels * posY / 100f).toInt()
+        tv?.let { try { wm.updateViewLayout(it, layoutParams) } catch (_: Exception) {} }
     }
 
     private fun applyBackground() {
