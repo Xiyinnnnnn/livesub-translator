@@ -19,6 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 UP = Path(sys.argv[1]).resolve()
+TV = "--tv" in sys.argv[2:]
 APP_ID = "dev.davidv.translator.livesub"
 
 
@@ -47,11 +48,13 @@ def patch_gradle():
     if "checkReleaseBuilds = false" not in t:
         t, k = re.subn(r"( {2}lint \{\n)", r"\1    checkReleaseBuilds = false\n", t, count=1)
         assert k == 1, "lint block not found"
-    t, k = re.subn(r'applicationId = "dev\.davidv\.translator"', f'applicationId = "{APP_ID}"', t)
-    assert k == 1, "applicationId not found"
+    if f'applicationId = "{APP_ID}"' not in t:
+        t, k = re.subn(r'applicationId = "dev\.davidv\.translator"', f'applicationId = "{APP_ID}"', t)
+        assert k == 1, "applicationId not found"
     # Shizuku api 13.1.5 要求 minSdk >= 24
-    t, k = re.subn(r"minSdk = 23\b", "minSdk = 24", t)
-    assert k == 1, "minSdk not found"
+    if "minSdk = 24" not in t:
+        t, k = re.subn(r"minSdk = 23\b", "minSdk = 24", t)
+        assert k == 1, "minSdk not found"
     p.write_text(t)
     print(f"[gradle] sherpa dep + lint off + applicationId={APP_ID}")
 
@@ -140,6 +143,19 @@ def patch_manifest():
                 '            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />\n\n    </application>')
         assert "    </application>" in t
         t = t.replace("    </application>", prov, 1)
+
+    if TV:
+        m = re.search(r"(<application\b[^>]*>)(.*?)(</application>)", t, flags=re.S)
+        assert m, "application block not found"
+        body = m.group(2)
+        blocks = [pm.group(0) for pm in re.finditer(r"<provider\b.*?(?:/>|</provider>)", body, flags=re.S)]
+        for pat in (r"<activity\b[^>]*livesub\.ui\.TvMainActivity.*?</activity>",
+                    r"<service\b[^>]*livesub\.service\.SubtitleService[^>]*/>"):
+            mm = re.search(pat, body, flags=re.S)
+            assert mm, "tv keep block not found: " + pat
+            blocks.append(mm.group(0))
+        t = t[:m.start(2)] + "\n" + "\n".join(blocks) + "\n    " + t[m.end(2):]
+        print("[manifest] TV slim: keep providers + TvMainActivity + SubtitleService")
 
     p.write_text(t)
     print("[manifest] patched")
