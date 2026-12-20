@@ -148,13 +148,13 @@ def patch_manifest():
         m = re.search(r"(<application\b[^>]*>)(.*?)(</application>)", t, flags=re.S)
         assert m, "application block not found"
         body = m.group(2)
-        blocks = [pm.group(0) for pm in re.finditer(r"<provider\b.*?(?:/>|</provider>)", body, flags=re.S)]
+        blocks = [pm.group(0) for pm in re.finditer(r"<provider\b[^>]*/>|<provider\b.*?</provider>", body, flags=re.S)]
         for pat in (r"<activity\b[^>]*livesub\.ui\.TvMainActivity.*?</activity>",
                     r"<service\b[^>]*livesub\.service\.SubtitleService[^>]*/>"):
             mm = re.search(pat, body, flags=re.S)
             assert mm, "tv keep block not found: " + pat
             blocks.append(mm.group(0))
-        t = t[:m.start(2)] + "\n" + "\n".join(blocks) + "\n    " + t[m.end(2):]
+        t = t[:m.start(2)] + "\n" + "\n".join("        " + b for b in blocks) + "\n    " + t[m.end(2):]
         print("[manifest] TV slim: keep providers + TvMainActivity + SubtitleService")
 
     p.write_text(t)
