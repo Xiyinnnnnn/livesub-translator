@@ -74,7 +74,7 @@ fun LivesubSettingsCard() {
                 color = MaterialTheme.colorScheme.primary,
             )
             val activeId = remember(refresh) { manager.selectedId }
-            val activeLangs = remember(activeId) { ModelManager.languagesOf(activeId) }
+            val activeLangs = remember(activeId) { manager.languagesOf(activeId) }
             val activeLang = remember(activeId, refresh) { manager.langOf(activeId) }
             Text("翻译语言（当前模型 $activeId，悬浮窗 ⚙ 里也可改）", style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
