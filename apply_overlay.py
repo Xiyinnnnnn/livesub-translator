@@ -161,6 +161,33 @@ def patch_manifest():
     print("[manifest] patched")
 
 
+def patch_app_effects_tv():
+    """TV 精简包删了 MainActivityBrowser(activity-alias)，但上游 AppEffects 启动时会 setComponentEnabledSetting 它 → 抛异常崩。加 try/catch 兜住。"""
+    if not TV:
+        return
+    p = UP / "app/src/main/java/dev/davidv/translator/AppEffects.kt"
+    t = p.read_text()
+    if "tv: MainActivityBrowser" in t:
+        return
+    old = """        context.packageManager.setComponentEnabledSetting(
+          ComponentName(context, "dev.davidv.translator.MainActivityBrowser"),
+          desired,
+          PackageManager.DONT_KILL_APP,
+        )"""
+    new = """        // tv: MainActivityBrowser 在 TV 精简包里不存在，忽略
+        try {
+          context.packageManager.setComponentEnabledSetting(
+            ComponentName(context, "dev.davidv.translator.MainActivityBrowser"),
+            desired,
+            PackageManager.DONT_KILL_APP,
+          )
+        } catch (_: Throwable) {
+        }"""
+    assert old in t, "AppEffects anchor not found"
+    p.write_text(t.replace(old, new, 1))
+    print("[appeffects] tv guard added")
+
+
 def patch_proguard():
     p = UP / "app/proguard-rules.pro"
     t = p.read_text()
@@ -198,6 +225,7 @@ copy_overlay()
 patch_gradle()
 patch_manifest()
 patch_proguard()
+patch_app_effects_tv()
 if not TV:
     patch_settings_screen()
 print("apply_overlay done (tv=%s)" % TV)
