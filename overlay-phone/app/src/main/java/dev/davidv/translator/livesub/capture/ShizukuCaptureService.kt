@@ -20,6 +20,7 @@ class ShizukuCaptureService(private val ctx: Context?) : Binder() {
 
     companion object {
         const val TX_CREATE_PROJECTION = 0x51
+        const val TX_APPOPS = 0x52
         private const val LOG_DIR = "/data/local/tmp/livesub"
     }
 
@@ -36,6 +37,22 @@ class ShizukuCaptureService(private val ctx: Context?) : Binder() {
     }
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+        if (code == TX_APPOPS) {
+            try {
+                val pkg = data.readString() ?: ""
+                val p = ProcessBuilder("appops", "set", pkg, "PROJECT_MEDIA", "allow")
+                    .redirectErrorStream(true).start()
+                p.inputStream.use { it.readBytes() }
+                val ok = p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS) && p.exitValue() == 0
+                svcLog("appops set $pkg PROJECT_MEDIA allow -> $ok")
+                reply?.writeNoException()
+                reply?.writeInt(if (ok) 1 else 0)
+            } catch (t: Throwable) {
+                svcLog("appops 异常: $t")
+                reply?.writeException(if (t is Exception) t else RuntimeException(t))
+            }
+            return true
+        }
         if (code == TX_CREATE_PROJECTION) {
             try {
                 val uid = data.readInt()

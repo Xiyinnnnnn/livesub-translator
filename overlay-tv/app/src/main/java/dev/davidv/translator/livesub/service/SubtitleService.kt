@@ -168,28 +168,13 @@ class SubtitleService : Service() {
 
     /**
      * 自己把 PROJECT_MEDIA appop 授上（否则带 mediaProjection 的 FGS 会被系统拒掉崩掉）。
-     * 两条特权通道都自动授：1) root → su -c appops；2) Shizuku（adb 授权）→ Shizuku.newProcess 跑同一条命令。
+     * 有 su 时在这里做；Shizuku 通道没有 su，由 ShizukuCaptureService（uid 2000）连上后代跑同一条 appops。
      */
     private fun ensureProjectMediaAppOp() {
-        val cmd = "appops set $packageName PROJECT_MEDIA allow"
         try {
-            val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
-            if (p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS) && p.exitValue() == 0) return
-        } catch (_: Throwable) {
-        }
-        try {
-            if (rikka.shizuku.Shizuku.pingBinder() &&
-                rikka.shizuku.Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) {
-                val t = Thread {
-                    try {
-                        rikka.shizuku.Shizuku.newProcess(arrayOf("sh", "-c", cmd), null, null).waitFor()
-                    } catch (_: Throwable) {
-                    }
-                }
-                t.start()
-                t.join(3000)
-            }
+            val p = ProcessBuilder("su", "-c", "appops set $packageName PROJECT_MEDIA allow")
+                .redirectErrorStream(true).start()
+            p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
         } catch (_: Throwable) {
         }
     }

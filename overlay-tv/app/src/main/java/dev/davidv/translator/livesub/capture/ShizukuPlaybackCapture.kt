@@ -57,6 +57,7 @@ class ShizukuPlaybackCapture(
         log("run: bindUserService 开始")
         val svc = bindUserService()
         log("UserService 已连接")
+        grantAppOp(svc)
         val projBinder = requestProjection(svc)
         log("createProjection 返回 binder")
         val projection = mediaProjectionOf(projBinder)
@@ -139,6 +140,19 @@ class ShizukuPlaybackCapture(
         }
         if (!latch.await(20, TimeUnit.SECONDS)) throw IOException("Shizuku UserService 连接超时")
         return ref.get() ?: throw IOException("Shizuku UserService 为空")
+    }
+
+    /** 让 UserService（uid 2000）代跑 appops set <pkg> PROJECT_MEDIA allow；否则 mediaProjection FGS 被拒。 */
+    private fun grantAppOp(service: IBinder) {
+        val data = Parcel.obtain(); val reply = Parcel.obtain()
+        try {
+            data.writeString(context.packageName)
+            service.transact(ShizukuCaptureService.TX_APPOPS, data, reply, 0)
+            reply.readException()
+            log("appops PROJECT_MEDIA allow -> " + reply.readInt())
+        } catch (t: Throwable) {
+            log("appops 事务失败: $t")
+        } finally { data.recycle(); reply.recycle() }
     }
 
     private fun requestProjection(service: IBinder): IBinder {
