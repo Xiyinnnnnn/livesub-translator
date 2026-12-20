@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
 internal suspend fun downloadCandidate(
     manager: ModelManager,
     c: ModelManager.Candidate,
-    onProgress: (String) -> Unit,
+    onProgress: (String, Float) -> Unit,
 ): Boolean {
     val dir = manager.dirOf(c.id)
     for (f in c.files) {
@@ -25,7 +25,7 @@ private suspend fun downloadOne(
     url: String,
     dest: File,
     name: String,
-    onProgress: (String) -> Unit,
+    onProgress: (String, Float) -> Unit,
 ): Boolean = withContext(Dispatchers.IO) {
     dest.parentFile?.mkdirs()
     val tmp = File(dest.parentFile, name + ".part")
@@ -35,6 +35,7 @@ private suspend fun downloadOne(
             readTimeout = 60000
             instanceFollowRedirects = true
         }
+        val length = conn.contentLength.toLong()
         conn.inputStream.use { ins ->
             tmp.outputStream().use { out ->
                 val buf = ByteArray(256 * 1024)
@@ -45,9 +46,10 @@ private suspend fun downloadOne(
                     if (n <= 0) break
                     out.write(buf, 0, n)
                     total += n
-                    if (total - last >= 4 * 1024 * 1024) {
+                    if (total - last >= 256 * 1024) {
                         last = total
-                        withContext(Dispatchers.Main) { onProgress("${name} ${total / 1048576} MiB") }
+                        val f = if (length > 0) (total.toFloat() / length).coerceIn(0f, 1f) else 0f
+                        withContext(Dispatchers.Main) { onProgress("${name} ${total / 1048576} MiB", f) }
                     }
                 }
             }
@@ -60,7 +62,7 @@ private suspend fun downloadOne(
         true
     } catch (t: Throwable) {
         tmp.delete()
-        withContext(Dispatchers.Main) { onProgress("失败 ${t.message}") }
+        withContext(Dispatchers.Main) { onProgress("失败 ${t.message}", 0f) }
         false
     }
 }

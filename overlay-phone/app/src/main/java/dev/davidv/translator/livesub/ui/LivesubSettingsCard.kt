@@ -272,6 +272,7 @@ private fun ModelManagerDialog(manager: ModelManager, onDismiss: () -> Unit) {
                         PillBtn("下载", MaterialTheme.colorScheme.primaryContainer) {
                             scope.launch {
                                 states["vad"] = "下载中"
+                                progress["vad"] = 0f
                                 val ok = downloadOne(manager.vadDownload.url, manager.vadFile, manager.vadDownload.name) { msg, f ->
                                     states["vad"] = msg
                                     progress["vad"] = f
@@ -288,8 +289,8 @@ private fun ModelManagerDialog(manager: ModelManager, onDismiss: () -> Unit) {
                         }
                     }
                 }
-                progress["vad"]?.let { f ->
-                    LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth())
+                if (progress.containsKey("vad")) {
+                    LinearProgressIndicator(progress = { progress["vad"] ?: 0f }, modifier = Modifier.fillMaxWidth())
                 }
                 states["vad"]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -321,6 +322,7 @@ private fun ModelManagerDialog(manager: ModelManager, onDismiss: () -> Unit) {
                             PillBtn("下载", MaterialTheme.colorScheme.primaryContainer) {
                                 scope.launch {
                                     states[c.id] = "下载中"
+                                    progress[c.id] = 0f
                                     val ok = downloadCandidate(manager, c) { msg, f ->
                                         states[c.id] = msg
                                         progress[c.id] = f
@@ -332,8 +334,8 @@ private fun ModelManagerDialog(manager: ModelManager, onDismiss: () -> Unit) {
                             }
                         }
                     }
-                    progress[c.id]?.let { f ->
-                        LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth())
+                    if (progress.containsKey(c.id)) {
+                        LinearProgressIndicator(progress = { progress[c.id] ?: 0f }, modifier = Modifier.fillMaxWidth())
                     }
                     states[c.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -369,7 +371,7 @@ internal suspend fun downloadOne(
                     if (n <= 0) break
                     out.write(buf, 0, n)
                     total += n
-                    if (total - last >= 4 * 1024 * 1024) {
+                    if (total - last >= 256 * 1024) {
                         last = total
                         val f = if (length > 0) (total.toFloat() / length).coerceIn(0f, 1f) else 0f
                         withContext(Dispatchers.Main) { onProgress("${name} ${total / 1048576} MiB", f) }

@@ -119,7 +119,7 @@ class ModelManager(context: Context) {
             "en" -> "英→中"
             "ja" -> "日→中"
             "ko" -> "韩→中"
-            "zh" -> "中文字幕"
+            "zh" -> "中→中"
             else -> code
         }
 

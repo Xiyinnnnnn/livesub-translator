@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -97,6 +98,8 @@ private fun TvHome() {
     var running by remember { mutableStateOf(SubtitleService.isRunning) }
     var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var dlState by remember { mutableStateOf("") }
+    var dlId by remember { mutableStateOf("") }
+    var dlProgress by remember { mutableStateOf(0f) }
 
     val report = remember(tick) { manager.checkModels() }
     val langs = remember(tick, report.modelId) { manager.languagesOf(report.modelId) }
@@ -223,15 +226,28 @@ private fun TvHome() {
                         manager.selectedId = c.id
                         tick++
                     }
+                    dlId == c.id -> Text("下载中…", fontSize = 21.sp, color = DIM_TEXT)
                     else -> TvBtn("下载", Modifier.height(56.dp)) {
                         scope.launch {
+                            dlId = c.id
+                            dlProgress = 0f
                             dlState = "下载中… ${c.title}"
-                            val ok = downloadCandidate(manager, c) { msg -> dlState = msg }
+                            val ok = downloadCandidate(manager, c) { msg, f ->
+                                dlState = msg
+                                dlProgress = f
+                            }
+                            dlId = ""
                             dlState = if (ok) "${c.title} 下载完成" else "${c.title} 下载失败"
                             tick++
                         }
                     }
                 }
+            }
+            if (dlId == c.id) {
+                LinearProgressIndicator(
+                    progress = { dlProgress },
+                    modifier = Modifier.width(540.dp),
+                )
             }
         }
 
