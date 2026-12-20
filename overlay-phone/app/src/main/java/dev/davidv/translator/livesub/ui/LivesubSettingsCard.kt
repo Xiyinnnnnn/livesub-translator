@@ -7,12 +7,19 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -28,7 +35,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.davidv.translator.livesub.capture.RootCaptureClient
@@ -59,7 +69,7 @@ fun LivesubSettingsCard() {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             val ok = importModels(context, manager, uris)
-            status = if (ok) "已导入 ${uris.size} 个文件" else "有文件导入失败（检查文件名）"
+            status = if (ok) "已导入 ${uris.size} 个文件" else "有文件导入失败"
             refresh++
         }
     }
@@ -78,18 +88,17 @@ fun LivesubSettingsCard() {
             val activeId = remember(refresh) { manager.selectedId }
             val activeLangs = remember(activeId) { manager.languagesOf(activeId) }
             val activeLang = remember(activeId, refresh) { manager.langOf(activeId) }
-            Text("翻译语言（当前模型 $activeId，悬浮窗 ⚙ 里也可改）", style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("翻译语言", style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (code in activeLangs) {
-                    TextButton(onClick = {
+                    val sel = activeLang == code
+                    PillBtn(
+                        text = ModelManager.langLabel(code),
+                        bg = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        fg = if (sel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    ) {
                         manager.setLang(activeId, code)
                         refresh++
-                    }) {
-                        Text(
-                            text = ModelManager.langLabel(code),
-                            color = if (activeLang == code) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             }
@@ -127,24 +136,16 @@ fun LivesubSettingsCard() {
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            val vadMark = if (report.hasVad) "✓" else "✗"
-            val asrMark = if (report.hasAsr) "✓" else "✗"
-            Text("当前模型: ${report.modelId} · VAD $vadMark · ASR $asrMark")
-            Text("目录: ${report.root.absolutePath}", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { showModels = true }) { Text("管理模型") }
-                TextButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("导入文件") }
-                TextButton(onClick = { refresh++ }) { Text("刷新") }
+            Text("当前模型：${report.modelId}", style = MaterialTheme.typography.bodyMedium)
+            CheckRow("VAD 语音检测", report.hasVad)
+            CheckRow("ASR 识别模型", report.hasAsr)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PillBtn("管理模型", MaterialTheme.colorScheme.surfaceVariant) { showModels = true }
+                PillBtn("导入文件", MaterialTheme.colorScheme.surfaceVariant) { picker.launch(arrayOf("*/*")) }
+                PillBtn("↻", MaterialTheme.colorScheme.surfaceVariant) { refresh++ }
             }
-            if (status.isNotBlank()) {
-                Text(status, style = MaterialTheme.typography.bodySmall)
-            }
+            if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
 
-            Text(
-                text = "采音授权（root 或 Shizuku 二选一）",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
             var rootStatus by remember { mutableStateOf("root：检测中…") }
             var shizukuStatus by remember { mutableStateOf("Shizuku：检测中…") }
             val scope = rememberCoroutineScope()
@@ -167,23 +168,23 @@ fun LivesubSettingsCard() {
                             else -> "Shizuku：未授权"
                         }
                     } catch (t: Throwable) {
-                        "Shizuku：不可用（${t.message}）"
+                        "Shizuku：不可用"
                     }
             }
-            Text(rootStatus, style = MaterialTheme.typography.bodyMedium)
-            Text(shizukuStatus, style = MaterialTheme.typography.bodyMedium)
-            Text(recordStatus, style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = {
+            CheckRow(rootStatus, rootStatus.contains("已授权"))
+            CheckRow(shizukuStatus, shizukuStatus.contains("已授权"))
+            CheckRow(recordStatus, recordStatus.contains("已授权"))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PillBtn("请求 root", MaterialTheme.colorScheme.surfaceVariant) {
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { RootCaptureClient.hasRoot() }
-                        rootStatus = if (ok) "root：已授权" else "root：未授权（KernelSU 弹窗里允许本应用后生效）"
+                        rootStatus = if (ok) "root：已授权" else "root：未授权"
                     }
-                }) { Text("请求 root") }
-                TextButton(onClick = {
+                }
+                PillBtn("请求 Shizuku", MaterialTheme.colorScheme.surfaceVariant) {
                     try {
                         when {
-                            !Shizuku.pingBinder() -> shizukuStatus = "Shizuku：未运行（先用 adb/无线调试启动 Shizuku）"
+                            !Shizuku.pingBinder() -> shizukuStatus = "Shizuku：未运行"
                             Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED ->
                                 shizukuStatus = "Shizuku：已授权"
                             else -> {
@@ -197,25 +198,51 @@ fun LivesubSettingsCard() {
                             }
                         }
                     } catch (t: Throwable) {
-                        shizukuStatus = "Shizuku：调用失败（${t.message}）"
+                        shizukuStatus = "Shizuku：不可用"
                     }
-                }) { Text("请求 Shizuku") }
-                TextButton(onClick = {
+                }
+                PillBtn("请求录音权限", MaterialTheme.colorScheme.surfaceVariant) {
                     if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
                         recordStatus = "录音权限：已授权"
                     else recordPerm.launch(Manifest.permission.RECORD_AUDIO)
-                }) { Text("请求录音权限") }
+                }
             }
-            Text(
-                text = "采音自动选择：有 root 走 helper；无 root 走 Shizuku MediaProjection（需录音权限）",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 
     if (showModels) {
         ModelManagerDialog(manager, onDismiss = { showModels = false; refresh++ })
+    }
+}
+
+@Composable
+private fun PillBtn(
+    text: String,
+    bg: Color,
+    fg: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) { Text(text, color = fg, style = MaterialTheme.typography.bodyMedium) }
+}
+
+@Composable
+private fun CheckRow(text: String, ok: Boolean) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(if (ok) "☑" else "☐", color = if (ok) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error)
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
