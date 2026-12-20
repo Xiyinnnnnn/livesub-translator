@@ -57,6 +57,7 @@ class SubtitleOverlay(
 
     private var root: LinearLayout? = null
     private var settingsPanel: LinearLayout? = null
+    private var controlBar: View? = null
     private var tvTranslated: TextView? = null
     private val langChips = mutableListOf<Pair<TextView, String>>()
     private var seekAlpha: SeekBar? = null
@@ -99,6 +100,8 @@ class SubtitleOverlay(
             bar.addView(iconButton("\u2699", "设置") { toggleSettings() })
             bar.addView(iconButton("\u2715", "关闭") { onClose() })
             card.addView(bar)
+            controlBar = bar
+            bar.visibility = View.GONE // 沉浸模式：默认只显示字幕
 
             tvTranslated = TextView(context).apply {
                 setTextColor(ON_SURFACE)
@@ -260,11 +263,22 @@ class SubtitleOverlay(
         }
     }
 
+    private fun toggleControls() {
+        mainHandler.post {
+            val bar = controlBar ?: return@post
+            val show = bar.visibility != View.VISIBLE
+            bar.visibility = if (show) View.VISIBLE else View.GONE
+            if (!show) settingsPanel?.visibility = View.GONE
+        }
+    }
+
     private fun attachDrag(view: View) {
         var startX = 0
         var startY = 0
         var downX = 0f
         var downY = 0f
+        val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        var dragging = false
         view.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -272,12 +286,22 @@ class SubtitleOverlay(
                     startY = layoutParams.y
                     downX = e.rawX
                     downY = e.rawY
+                    dragging = false
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    layoutParams.x = (startX + (e.rawX - downX)).toInt().coerceAtLeast(0)
-                    layoutParams.y = (startY + (e.rawY - downY)).toInt().coerceAtLeast(0)
-                    try { wm.updateViewLayout(v, layoutParams) } catch (_: Exception) {}
+                    val dx = e.rawX - downX
+                    val dy = e.rawY - downY
+                    if (!dragging && (Math.abs(dx) > slop || Math.abs(dy) > slop)) dragging = true
+                    if (dragging) {
+                        layoutParams.x = (startX + dx).toInt().coerceAtLeast(0)
+                        layoutParams.y = (startY + dy).toInt().coerceAtLeast(0)
+                        try { wm.updateViewLayout(v, layoutParams) } catch (_: Exception) {}
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!dragging) toggleControls() // 轻点字幕 → 控件浮现/收起
                     true
                 }
                 else -> false
