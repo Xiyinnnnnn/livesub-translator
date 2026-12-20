@@ -141,14 +141,28 @@ class VadAsrEngine(
     }
 
     private fun decode(audio: FloatArray): String {
+        val norm = normalizePeak(audio)
         val stream = recognizer.createStream()
         return try {
-            stream.acceptWaveform(audio, sampleRate)
+            stream.acceptWaveform(norm, sampleRate)
             recognizer.decode(stream)
             recognizer.getResult(stream).text
         } finally {
             stream.release()
         }
+    }
+
+    /** 段级峰值归一化：只放大（≤+30 dB），峰值已够的段原样返回。一次线性扫描，零延迟。 */
+    private fun normalizePeak(audio: FloatArray): FloatArray {
+        var peak = 0f
+        for (x in audio) {
+            val a = if (x < 0f) -x else x
+            if (a > peak) peak = a
+        }
+        if (peak < 1e-4f) return audio
+        val g = (0.9f / peak).coerceAtMost(30f)
+        if (g <= 1.02f) return audio
+        return FloatArray(audio.size) { audio[it] * g }
     }
 
     private fun concat(a: FloatArray, b: FloatArray): FloatArray {

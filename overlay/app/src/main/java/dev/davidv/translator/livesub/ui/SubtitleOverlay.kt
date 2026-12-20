@@ -2,7 +2,9 @@ package dev.davidv.translator.livesub.ui
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -30,10 +32,20 @@ class SubtitleOverlay(
     private val onLangChange: (String) -> Unit = {}
 ) {
     companion object {
+        /** TV / 投影（Leanback 或 uiMode=television）：无触摸，字号默认更大。 */
+        fun isTv(context: Context): Boolean =
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
+                Configuration.UI_MODE_TYPE_TELEVISION ||
+                context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+
+        fun defaultFontSp(context: Context): Int = if (isTv(context)) 34 else 18
+
         private const val PREFS = "livesub_ui"
         private const val KEY_LANG = "lang"
         private const val KEY_ALPHA = "bg_alpha"   // 0..100
-        private const val KEY_FONT = "font_sp"     // 12..28
+        private const val KEY_FONT = "font_sp"     // 12..44
+        private const val FONT_MIN = 12
+        private const val FONT_MAX = 44
         private const val SURFACE = 0xFF1C1B1F.toInt()
         private const val ON_SURFACE = 0xFFE6E1E5.toInt()
         private const val ON_SURFACE_VARIANT = 0xFFCAC4D0.toInt()
@@ -49,11 +61,12 @@ class SubtitleOverlay(
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val density = context.resources.displayMetrics.density
 
+    private val tvMode: Boolean = isTv(context)
     private val modelManager = ModelManager(context)
     var lang: String = modelManager.langOf(modelManager.selectedId)
         private set
     private var bgAlphaPercent: Int = prefs.getInt(KEY_ALPHA, 88)
-    private var fontSp: Int = prefs.getInt(KEY_FONT, 18)
+    private var fontSp: Int = prefs.getInt(KEY_FONT, defaultFontSp(context))
 
     private var root: LinearLayout? = null
     private var settingsPanel: LinearLayout? = null
@@ -111,6 +124,10 @@ class SubtitleOverlay(
                 includeFontPadding = false
                 gravity = Gravity.START
                 textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+                if (tvMode) {
+                    maxWidth = (context.resources.displayMetrics.widthPixels * 0.88f).toInt()
+                    gravity = Gravity.CENTER
+                }
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
                 text = "字幕已就绪（等待音频）"
             }
@@ -123,11 +140,13 @@ class SubtitleOverlay(
             updateLanguageChips()
             layoutParams.x = dp(16)
             layoutParams.y = dp(200)
+            prefs.registerOnSharedPreferenceChangeListener(prefListener)
             wm.addView(card, layoutParams)
             card.post {
                 val dm = context.resources.displayMetrics
-                layoutParams.x = ((dm.widthPixels - card.width) / 2).coerceAtLeast(0)
-                layoutParams.y = (dm.heightPixels * 0.70).toInt()
+                layoutParams.x = ((dm.widthPixels - card.width) / 2)
+                layoutParams.y = (dm.heightPixels * (if (tvMode) 0.80f else 0.70f)).toInt()
+                clampToSafeArea(card)
                 try { wm.updateViewLayout(card, layoutParams) } catch (_: Exception) {}
             }
         }
@@ -141,6 +160,7 @@ class SubtitleOverlay(
         mainHandler.post {
             root?.let { try { wm.removeView(it) } catch (_: Exception) {} }
             root = null
+            prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
         }
     }
 
@@ -203,7 +223,7 @@ class SubtitleOverlay(
         panel.addView(row)
 
         panel.addView(label("背景透明度"))
-        panel.addView(SeekBar(context).apply {
+        val sbAlpha = SeekBar(context).apply {
             max = 100
             progress = bgAlphaPercent
             progressTintList = ColorStateList.valueOf(PRIMARY)
@@ -219,20 +239,22 @@ class SubtitleOverlay(
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
             })
-        })
+        }
+        seekAlpha = sbAlpha
+        panel.addView(sbAlpha)
 
         labelFont = label("字号 ${fontSp}sp")
         panel.addView(labelFont)
-        panel.addView(SeekBar(context).apply {
-            max = 16
-            progress = (fontSp - 12).coerceIn(0, 16)
+        val sbFont = SeekBar(context).apply {
+            max = FONT_MAX - FONT_MIN
+            progress = (fontSp - FONT_MIN).coerceIn(0, FONT_MAX - FONT_MIN)
             progressTintList = ColorStateList.valueOf(PRIMARY)
             thumbTintList = ColorStateList.valueOf(PRIMARY)
             progressBackgroundTintList = ColorStateList.valueOf(OUTLINE_VARIANT)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
                     if (!fromUser) return
-                    fontSp = 12 + p
+                    fontSp = FONT_MIN + p
                     labelFont?.text = "字号 ${fontSp}sp"
                     prefs.edit().putInt(KEY_FONT, fontSp).apply()
                     tvTranslated?.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp.toFloat())
@@ -240,7 +262,9 @@ class SubtitleOverlay(
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
             })
-        })
+        }
+        seekFont = sbFont
+        panel.addView(sbFont)
         return panel
     }
 
@@ -257,6 +281,35 @@ class SubtitleOverlay(
             chip.setTextColor(if (selected) ON_PRIMARY_CONTAINER else ON_SURFACE_VARIANT)
             chip.background = pill(if (selected) PRIMARY_CONTAINER else SURFACE_CONTAINER, 16)
         }
+    }
+
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+        when (key) {
+            KEY_FONT -> {
+                fontSp = sp.getInt(KEY_FONT, defaultFontSp(context))
+                mainHandler.post {
+                    tvTranslated?.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp.toFloat())
+                    labelFont?.text = "字号 ${fontSp}sp"
+                    seekFont?.progress = (fontSp - FONT_MIN).coerceIn(0, FONT_MAX - FONT_MIN)
+                }
+            }
+            KEY_ALPHA -> {
+                bgAlphaPercent = sp.getInt(KEY_ALPHA, bgAlphaPercent)
+                mainHandler.post {
+                    applyBackground()
+                    seekAlpha?.progress = bgAlphaPercent
+                }
+            }
+        }
+    }
+
+    /** 5% 安全区夹紧（投影/电视常有 overscan）。 */
+    private fun clampToSafeArea(v: View) {
+        val dm = context.resources.displayMetrics
+        val mx = (dm.widthPixels * 0.05f).toInt()
+        val my = (dm.heightPixels * 0.05f).toInt()
+        layoutParams.x = layoutParams.x.coerceIn(mx, (dm.widthPixels - v.width - mx).coerceAtLeast(mx))
+        layoutParams.y = layoutParams.y.coerceIn(my, (dm.heightPixels - v.height - my).coerceAtLeast(my))
     }
 
     private fun applyBackground() {
@@ -298,8 +351,9 @@ class SubtitleOverlay(
                     val dy = e.rawY - downY
                     if (!dragging && (Math.abs(dx) > slop || Math.abs(dy) > slop)) dragging = true
                     if (dragging) {
-                        layoutParams.x = (startX + dx).toInt().coerceAtLeast(0)
-                        layoutParams.y = (startY + dy).toInt().coerceAtLeast(0)
+                        layoutParams.x = (startX + dx).toInt()
+                        layoutParams.y = (startY + dy).toInt()
+                        clampToSafeArea(v)
                         try { wm.updateViewLayout(v, layoutParams) } catch (_: Exception) {}
                     }
                     true

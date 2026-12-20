@@ -2,8 +2,10 @@ package dev.davidv.translator.livesub.ui
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,8 +33,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import dev.davidv.translator.livesub.capture.RootCaptureClient
 import dev.davidv.translator.livesub.model.ModelManager
+import dev.davidv.translator.livesub.service.SubtitleService
 import dev.davidv.translator.ui.components.AppCard
 import java.io.File
 import java.net.HttpURLConnection
@@ -50,7 +54,7 @@ fun LivesubSettingsCard() {
     val prefs = remember(context) { context.getSharedPreferences("livesub_ui", Context.MODE_PRIVATE) }
     val manager = remember(context) { ModelManager(context) }
     var alpha by remember { mutableStateOf(prefs.getInt("bg_alpha", 88)) }
-    var font by remember { mutableStateOf(prefs.getInt("font_sp", 18)) }
+    var font by remember { mutableStateOf(prefs.getInt("font_sp", SubtitleOverlay.defaultFontSp(context))) }
     var threads by remember { mutableStateOf(prefs.getInt("asr_num_threads", 2)) }
     var refresh by remember { mutableStateOf(0) }
     var status by remember { mutableStateOf("") }
@@ -109,7 +113,7 @@ fun LivesubSettingsCard() {
                     font = it.roundToInt()
                     prefs.edit().putInt("font_sp", font).apply()
                 },
-                valueRange = 12f..28f,
+                valueRange = 12f..44f,
             )
             Text("识别线程数 ${threads}（默认 2；调高反而和翻译/采音抢核）", style = MaterialTheme.typography.bodyMedium)
             Slider(
@@ -139,6 +143,51 @@ fun LivesubSettingsCard() {
             if (status.isNotBlank()) {
                 Text(status, style = MaterialTheme.typography.bodySmall)
             }
+
+            Text(
+                text = "实时字幕（投影/TV 上无磁贴：在这里启停）",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+            var running by remember { mutableStateOf(SubtitleService.isRunning) }
+            Text(if (overlayOk) "悬浮窗：已授权" else "悬浮窗：未授权", style = MaterialTheme.typography.bodyMedium)
+            Text(if (running) "字幕：运行中" else "字幕：未运行", style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = {
+                    if (!Settings.canDrawOverlays(context)) {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + context.packageName)
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } else {
+                        ContextCompat.startForegroundService(
+                            context,
+                            Intent(context, SubtitleService::class.java)
+                                .apply { action = SubtitleService.ACTION_START }
+                        )
+                        running = true
+                    }
+                }) { Text("启动字幕") }
+                TextButton(onClick = {
+                    context.startService(
+                        Intent(context, SubtitleService::class.java)
+                            .apply { action = SubtitleService.ACTION_STOP }
+                    )
+                    running = false
+                }) { Text("停止字幕") }
+                TextButton(onClick = {
+                    overlayOk = Settings.canDrawOverlays(context)
+                    running = SubtitleService.isRunning
+                }) { Text("刷新状态") }
+            }
+            Text(
+                text = "投影上：无 root/Shizuku 时由手机 adb 拉 helper 采音；内存紧张建议切 82 MB 的 Paraformer small。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             Text(
                 text = "采音授权（root 或 Shizuku 二选一）",

@@ -62,6 +62,18 @@ def patch_manifest():
 
     # 保留 INTERNET/CAMERA：用户要词典下载可用（之前删过导致下载不可用，已回退）
 
+    # TV / 投影适配：触摸屏与 leanback 都声明为非必需（否则 TV 会被隐式过滤），并加 LEANBACK_LAUNCHER 入口
+    if "android.hardware.touchscreen" not in t:
+        a = '        android:name="android.hardware.camera"\n        android:required="false" />'
+        assert a in t, "camera feature anchor not found"
+        t = t.replace(a, a +
+            '\n\n    <uses-feature\n        android:name="android.hardware.touchscreen"\n        android:required="false" />'
+            '\n    <uses-feature\n        android:name="android.software.leanback"\n        android:required="false" />', 1)
+    if "LEANBACK_LAUNCHER" not in t:
+        m = re.search(r'( *)<category android:name="android\.intent\.category\.LAUNCHER" />', t)
+        assert m, "LAUNCHER category not found"
+        t = t[:m.end()] + '\n' + m.group(1) + '<category android:name="android.intent.category.LEANBACK_LAUNCHER" />' + t[m.end():]
+
     # 加前端服务媒体播放权限
     if "FOREGROUND_SERVICE_MEDIA_PLAYBACK" not in t:
         a = '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n'

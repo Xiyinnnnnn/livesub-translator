@@ -28,6 +28,7 @@ class PipelineController(
     private val paused = AtomicBoolean(false)
     private val lastShown = AtomicReference("")
     private val lastPartial = AtomicReference("")
+    private val audioGain = AudioGain()
     private val mtQueue = Channel<String>(capacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private var queueJob: Job? = null
 
@@ -36,7 +37,7 @@ class PipelineController(
     private var loopJob: Job? = null
 
     fun offerPcm(samples: FloatArray) {
-        if (!paused.get()) ringBuffer.write(samples)
+        if (!paused.get()) ringBuffer.write(audioGain.process(samples))
     }
 
     fun setSourceLang(lang: String) {
@@ -49,6 +50,7 @@ class PipelineController(
         if (next) {
             ringBuffer.clear()
             vadAsr.reset()
+            audioGain.reset()
             lastShown.set("")
             lastPartial.set("")
         }
@@ -96,6 +98,7 @@ class PipelineController(
         while (mtQueue.tryReceive().isSuccess) { /* 清掉未翻的旧句 */ }
         ringBuffer.clear()
         vadAsr.reset()
+        audioGain.reset()
         lastShown.set("")
         lastPartial.set("")
     }
