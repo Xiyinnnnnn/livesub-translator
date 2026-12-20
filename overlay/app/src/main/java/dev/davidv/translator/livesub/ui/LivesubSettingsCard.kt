@@ -48,7 +48,6 @@ fun LivesubSettingsCard() {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("livesub_ui", Context.MODE_PRIVATE) }
     val manager = remember(context) { ModelManager(context) }
-    var lang by remember { mutableStateOf(prefs.getString("lang", "en") ?: "en") }
     var alpha by remember { mutableStateOf(prefs.getInt("bg_alpha", 88)) }
     var font by remember { mutableStateOf(prefs.getInt("font_sp", 18)) }
     var refresh by remember { mutableStateOf(0) }
@@ -74,17 +73,19 @@ fun LivesubSettingsCard() {
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
-            Text("翻译语言（悬浮窗 ⚙ 里也可改）", style = MaterialTheme.typography.bodyMedium)
+            val activeId = remember(refresh) { manager.selectedId }
+            val activeLangs = remember(activeId) { ModelManager.languagesOf(activeId) }
+            val activeLang = remember(activeId, refresh) { manager.langOf(activeId) }
+            Text("翻译语言（当前模型 $activeId，悬浮窗 ⚙ 里也可改）", style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                val options = listOf("en" to "英→中", "ja" to "日→中", "zh" to "中文字幕")
-                for ((code, label) in options) {
+                for (code in activeLangs) {
                     TextButton(onClick = {
-                        lang = code
-                        prefs.edit().putString("lang", code).apply()
+                        manager.setLang(activeId, code)
+                        refresh++
                     }) {
                         Text(
-                            text = label,
-                            color = if (lang == code) MaterialTheme.colorScheme.primary
+                            text = ModelManager.langLabel(code),
+                            color = if (activeLang == code) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

@@ -17,6 +17,7 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import dev.davidv.translator.livesub.model.ModelManager
 
 /**
  * 字幕悬浮窗（Material 3 深色风格）。
@@ -48,7 +49,8 @@ class SubtitleOverlay(
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val density = context.resources.displayMetrics.density
 
-    var lang: String = prefs.getString(KEY_LANG, "en") ?: "en"
+    private val modelManager = ModelManager(context)
+    var lang: String = modelManager.langOf(modelManager.selectedId)
         private set
     private var bgAlphaPercent: Int = prefs.getInt(KEY_ALPHA, 88)
     private var fontSp: Int = prefs.getInt(KEY_FONT, 18)
@@ -56,9 +58,7 @@ class SubtitleOverlay(
     private var root: LinearLayout? = null
     private var settingsPanel: LinearLayout? = null
     private var tvTranslated: TextView? = null
-    private var chipEn: TextView? = null
-    private var chipJa: TextView? = null
-    private var chipZh: TextView? = null
+    private val langChips = mutableListOf<Pair<TextView, String>>()
     private var seekAlpha: SeekBar? = null
     private var seekFont: SeekBar? = null
     private var labelFont: TextView? = null
@@ -170,7 +170,7 @@ class SubtitleOverlay(
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
             setOnClickListener {
                 lang = code
-                prefs.edit().putString(KEY_LANG, code).apply()
+                modelManager.setLang(modelManager.selectedId, code)
                 updateLanguageChips()
                 onLangChange(code)
             }
@@ -187,12 +187,12 @@ class SubtitleOverlay(
 
         panel.addView(label("翻译语言"))
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        chipEn = languageChip("英→中", "en")
-        chipJa = languageChip("日→中", "ja")
-        chipZh = languageChip("中文字幕", "zh")
-        row.addView(chipEn)
-        row.addView(chipJa)
-        row.addView(chipZh)
+        langChips.clear()
+        for (code in modelManager.languagesOf(modelManager.selectedId)) {
+            val chip = languageChip(ModelManager.langLabel(code), code)
+            langChips.add(chip to code)
+            row.addView(chip)
+        }
         panel.addView(row)
 
         panel.addView(label("背景透明度"))
@@ -245,9 +245,7 @@ class SubtitleOverlay(
     }
 
     private fun updateLanguageChips() {
-        val chips = listOf(chipEn to "en", chipJa to "ja", chipZh to "zh")
-        for ((chip, code) in chips) {
-            if (chip == null) continue
+        for ((chip, code) in langChips) {
             val selected = code == lang
             chip.setTextColor(if (selected) ON_PRIMARY_CONTAINER else ON_SURFACE_VARIANT)
             chip.background = pill(if (selected) PRIMARY_CONTAINER else SURFACE_CONTAINER, 16)

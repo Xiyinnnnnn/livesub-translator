@@ -55,6 +55,18 @@ class ModelManager(context: Context) {
         get() = prefs.getString(KEY_ASR_MODEL, "sensevoice-int8") ?: "sensevoice-int8"
         set(value) = prefs.edit().putString(KEY_ASR_MODEL, value).apply()
 
+    fun languagesOf(id: String): List<String> = LANGUAGES[id] ?: listOf("en")
+
+    fun langOf(id: String): String {
+        val langs = languagesOf(id)
+        val saved = prefs.getString("lang_$id", null) ?: prefs.getString(KEY_LANG, null)
+        return if (saved != null && langs.contains(saved)) saved else langs.first()
+    }
+
+    fun setLang(id: String, code: String) {
+        if (languagesOf(id).contains(code)) prefs.edit().putString("lang_$id", code).apply()
+    }
+
     fun dirOf(id: String): File = File(root, "asr/$id")
 
     fun candidate(id: String): Candidate? = CANDIDATES.firstOrNull { it.id == id }
@@ -91,6 +103,25 @@ class ModelManager(context: Context) {
     companion object {
         private const val PREFS = "livesub_ui"
         private const val KEY_ASR_MODEL = "asr_model_id"
+        private const val KEY_LANG = "lang"
+
+        private val LANGUAGES: Map<String, List<String>> = mapOf(
+            "sensevoice-int8" to listOf("en", "ja", "ko", "zh"),
+            "paraformer-zh-small" to listOf("zh"),
+            "paraformer-zh" to listOf("zh"),
+            "whisper-tiny" to listOf("en", "ja", "ko", "zh"),
+            "whisper-tiny.en" to listOf("en"),
+            "whisper-base" to listOf("en", "ja", "ko", "zh"),
+            "dolphin-base" to listOf("zh", "en", "ja", "ko"),
+        )
+
+        fun langLabel(code: String): String = when (code) {
+            "en" -> "英→中"
+            "ja" -> "日→中"
+            "ko" -> "韩→中"
+            "zh" -> "中文字幕"
+            else -> code
+        }
 
         private const val HF = "https://hf-mirror.com"
         private const val SENSEVOICE = "$HF/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main"
