@@ -87,7 +87,7 @@ def patch_manifest():
         <service
             android:name="dev.davidv.translator.livesub.service.SubtitleService"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
+            android:foregroundServiceType="mediaPlayback|mediaProjection" />
 
         <service
             android:name="dev.davidv.translator.livesub.capture.ShizukuCaptureService"
