@@ -23,6 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -251,6 +254,7 @@ private fun ModelManagerDialog(manager: ModelManager, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var tick by remember { mutableStateOf(0) }
     val states = remember { mutableStateMapOf<String, String>() }
+    val progress = remember { mutableStateMapOf<String, Float>() }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -258,62 +262,85 @@ private fun ModelManagerDialog(manager: ModelManager, onDismiss: () -> Unit) {
         text = {
             Column(modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
                 val vadOk = remember(tick) { manager.vadFile.isFile }
-                Text("Silero VAD（2.3 MB）: " + if (vadOk) "✓ 已安装" else "✗ 缺失")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Checkbox(checked = vadOk, onCheckedChange = null)
+                    Column(Modifier.weight(1f)) {
+                        Text("Silero VAD", style = MaterialTheme.typography.titleSmall)
+                        Text("语音检测 · 2.3 MB", style = MaterialTheme.typography.bodySmall)
+                    }
                     if (!vadOk) {
-                        TextButton(onClick = {
+                        PillBtn("下载", MaterialTheme.colorScheme.primaryContainer) {
                             scope.launch {
-                                states["vad"] = "下载中…"
-                                val ok = downloadOne(manager.vadDownload.url, manager.vadFile, manager.vadDownload.name) { msg -> states["vad"] = msg }
+                                states["vad"] = "下载中"
+                                val ok = downloadOne(manager.vadDownload.url, manager.vadFile, manager.vadDownload.name) { msg, f ->
+                                    states["vad"] = msg
+                                    progress["vad"] = f
+                                }
+                                progress.remove("vad")
                                 states["vad"] = if (ok) "完成" else "失败"
                                 tick++
                             }
-                        }) { Text("下载 VAD") }
+                        }
                     } else {
-                        TextButton(onClick = { manager.vadFile.delete(); tick++ }) { Text("删除 VAD") }
+                        PillBtn("删除", MaterialTheme.colorScheme.surfaceVariant) {
+                            manager.vadFile.delete()
+                            tick++
+                        }
                     }
-                    states["vad"]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
+                progress["vad"]?.let { f ->
+                    LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth())
+                }
+                states["vad"]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 for (c in ModelManager.CANDIDATES) {
                     val dir = manager.dirOf(c.id)
                     val installed = remember(tick) { c.files.all { File(dir, it.name).isFile } }
                     val selected = remember(tick) { manager.selectedId == c.id }
-                    Text(
-                        text = c.title + (if (selected) "（当前）" else ""),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Text(c.subtitle, style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        when {
-                            installed -> {
-                                if (!selected) {
-                                    TextButton(onClick = { manager.selectedId = c.id; tick++ }) { Text("设为当前") }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Checkbox(
+                            checked = selected,
+                            onCheckedChange = { on ->
+                                if (on) {
+                                    manager.selectedId = c.id
+                                    tick++
                                 }
-                                TextButton(onClick = { dir.deleteRecursively(); tick++ }) { Text("删除") }
+                            },
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(c.title, style = MaterialTheme.typography.titleSmall)
+                            Text(c.subtitle, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (installed) {
+                            PillBtn("删除", MaterialTheme.colorScheme.surfaceVariant) {
+                                dir.deleteRecursively()
+                                tick++
                             }
-                            states[c.id] != "下载中…" -> {
-                                TextButton(onClick = {
-                                    scope.launch {
-                                        states[c.id] = "下载中…"
-                                        val ok = downloadCandidate(manager, c) { msg -> states[c.id] = msg }
-                                        states[c.id] = if (ok) "完成" else "失败"
-                                        tick++
+                        } else {
+                            PillBtn("下载", MaterialTheme.colorScheme.primaryContainer) {
+                                scope.launch {
+                                    states[c.id] = "下载中"
+                                    val ok = downloadCandidate(manager, c) { msg, f ->
+                                        states[c.id] = msg
+                                        progress[c.id] = f
                                     }
-                                }) { Text("下载") }
+                                    progress.remove(c.id)
+                                    states[c.id] = if (ok) "完成" else "失败"
+                                    tick++
+                                }
                             }
                         }
-                        states[c.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     }
+                    progress[c.id]?.let { f ->
+                        LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth())
+                    }
+                    states[c.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
-                Text(
-                    "模型来自 hf-mirror.com 的 sherpa-onnx 官方 ONNX 仓库；下完点“设为当前”即切换。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+        confirmButton = { PillBtn("关闭", MaterialTheme.colorScheme.surfaceVariant, onClick = onDismiss) },
     )
 }
 
@@ -321,7 +348,7 @@ internal suspend fun downloadOne(
     url: String,
     dest: File,
     name: String,
-    onProgress: (String) -> Unit,
+    onProgress: (String, Float) -> Unit,
 ): Boolean = withContext(Dispatchers.IO) {
     dest.parentFile?.mkdirs()
     val tmp = File(dest.parentFile, name + ".part")
@@ -331,7 +358,8 @@ internal suspend fun downloadOne(
             readTimeout = 60000
             instanceFollowRedirects = true
         }
-        conn.inputStream.use { ins ->
+                    val length = conn.contentLength.toLong()
+                    conn.inputStream.use { ins ->
             tmp.outputStream().use { out ->
                 val buf = ByteArray(256 * 1024)
                 var total = 0L
@@ -343,7 +371,8 @@ internal suspend fun downloadOne(
                     total += n
                     if (total - last >= 4 * 1024 * 1024) {
                         last = total
-                        withContext(Dispatchers.Main) { onProgress("${name} ${total / 1048576} MiB") }
+                        val f = if (length > 0) (total.toFloat() / length).coerceIn(0f, 1f) else 0f
+                        withContext(Dispatchers.Main) { onProgress("${name} ${total / 1048576} MiB", f) }
                     }
                 }
             }
@@ -356,7 +385,7 @@ internal suspend fun downloadOne(
         true
     } catch (t: Throwable) {
         tmp.delete()
-        withContext(Dispatchers.Main) { onProgress("失败 ${t.message}") }
+        withContext(Dispatchers.Main) { onProgress("失败 ${t.message}", 0f) }
         false
     }
 }
@@ -364,7 +393,7 @@ internal suspend fun downloadOne(
 internal suspend fun downloadCandidate(
     manager: ModelManager,
     c: ModelManager.Candidate,
-    onProgress: (String) -> Unit,
+    onProgress: (String, Float) -> Unit,
 ): Boolean {
     val dir = manager.dirOf(c.id)
     for (f in c.files) {
