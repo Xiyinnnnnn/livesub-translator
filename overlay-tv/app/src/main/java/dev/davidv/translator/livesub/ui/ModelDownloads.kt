@@ -66,3 +66,9 @@ private suspend fun downloadOne(
         false
     }
 }
+
+/** TV 模型弹窗用：单独下 Silero VAD（vad/silero_vad.onnx，必装）。 */
+internal suspend fun downloadVad(
+    manager: ModelManager,
+    onProgress: (String, Float) -> Unit,
+): Boolean = downloadOne(manager.vadDownload.url, manager.vadFile, manager.vadDownload.name, onProgress)

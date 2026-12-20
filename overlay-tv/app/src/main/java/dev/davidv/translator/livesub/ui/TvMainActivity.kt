@@ -185,7 +185,7 @@ private fun TvHome() {
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("字号 $font", fontSize = 24.sp)
+            Text("字号 $font", fontSize = 24.sp, color = Color.White)
             TvBtn("－", Modifier.height(62.dp).width(88.dp)) {
                 font = (font - 2).coerceIn(12, 44)
                 prefs.edit().putInt("font_sp", font).apply()
@@ -195,7 +195,7 @@ private fun TvHome() {
                 prefs.edit().putInt("font_sp", font).apply()
             }
             Spacer(Modifier.width(28.dp))
-            Text("背景透明度 $alpha%", fontSize = 24.sp)
+            Text("背景透明度 $alpha%", fontSize = 24.sp, color = Color.White)
             TvBtn("－", Modifier.height(62.dp).width(88.dp)) {
                 alpha = (alpha - 10).coerceIn(0, 100)
                 prefs.edit().putInt("bg_alpha", alpha).apply()
@@ -207,7 +207,7 @@ private fun TvHome() {
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("字幕位置", fontSize = 24.sp)
+            Text("字幕位置", fontSize = 24.sp, color = Color.White)
             TvBtn("▲", Modifier.height(62.dp).width(88.dp)) {
                 posY = (posY - 2).coerceIn(20, 96)
                 prefs.edit().putInt("tv_sub_y", posY).apply()
@@ -225,11 +225,11 @@ private fun TvHome() {
                 prefs.edit().putInt("tv_sub_x", posX).apply()
             }
             Spacer(Modifier.width(12.dp))
-            Text("X $posX  Y $posY", fontSize = 22.sp, color = DIM_TEXT)
+            Text("X $posX  Y $posY", fontSize = 22.sp, color = Color.White)
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("翻译语言", fontSize = 24.sp)
+            Text("翻译语言", fontSize = 24.sp, color = Color.White)
             for (code in langs) {
                 TvBtn(
                     text = ModelManager.langLabel(code),
@@ -255,7 +255,7 @@ private fun TvHome() {
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            TvBtn("模型：${report.modelId}", Modifier.height(62.dp)) { showModels = true }
+            TvBtn("模型：${report.modelId}", Modifier.height(62.dp), fg = Color.White) { showModels = true }
             if (!report.isComplete) Text("缺模型", fontSize = 22.sp, color = Color(0xFFEF5350))
         }
     }
@@ -309,6 +309,36 @@ private fun TvModelDialog(manager: ModelManager, onDismiss: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     var first = true
+                    val vadFile = manager.vadFile
+                    val vadOk = vadFile.isFile
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Silero VAD · 2.33 MB（必装）", fontSize = 24.sp, color = DLG_TEXT, modifier = Modifier.width(620.dp))
+                            Text(if (vadOk) "✓ 已安装" else "○ 未安装", fontSize = 22.sp,
+                                color = if (vadOk) DLG_SUB else Color(0xFFB23C17))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val fm = if (first) Modifier.focusRequester(firstFocus) else Modifier
+                            first = false
+                            TvBtn(if (vadOk) "重新下载" else "下载", Modifier.height(60.dp).width(180.dp).then(fm),
+                                bg = DLG_BTN, fg = DLG_BTN_FG) {
+                                scope.launch {
+                                    dlId = "vad"; dlProgress = 0f; dlState = "下载中… Silero VAD"
+                                    val ok = downloadVad(manager) { msg, f -> dlState = msg; dlProgress = f }
+                                    dlId = ""
+                                    dlState = if (ok) "Silero VAD 下载完成" else "Silero VAD 下载失败"
+                                    tick++
+                                }
+                            }
+                            TvBtn("删除", Modifier.height(60.dp).width(160.dp), bg = DLG_DEL, fg = DLG_BTN_FG, enabled = vadOk) {
+                                vadFile.delete()
+                                dlState = "Silero VAD 已删除"
+                                tick++
+                            }
+                        }
+                        if (dlId == "vad") LinearProgressIndicator(progress = { dlProgress }, modifier = Modifier.width(620.dp))
+                    }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFC9BEE6)))
                     for (c in ModelManager.CANDIDATES) {
                         val dir = manager.dirOf(c.id)
                         val installed = c.files.all { File(dir, it.name).isFile }
