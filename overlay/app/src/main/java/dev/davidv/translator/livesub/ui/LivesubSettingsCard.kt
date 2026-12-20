@@ -207,7 +207,7 @@ fun LivesubSettingsCard() {
                 }) { Text("请求录音权限") }
             }
             Text(
-                text = "采音：Shizuku 就绪走 MediaProjection（需录音权限）；否则回退 root helper",
+                text = "采音自动选择：有 root 走 helper；无 root 走 Shizuku MediaProjection（需录音权限）",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

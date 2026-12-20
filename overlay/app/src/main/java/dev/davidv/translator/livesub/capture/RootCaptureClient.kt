@@ -9,7 +9,7 @@ import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 采音客户端：Shizuku MediaProjection 优先（App 进程内 AudioRecord），未就绪时回退 root/socket helper。
+ * 采音客户端：自动选通道——有 root 走 uid1000 helper（AudioMix）；无 root 走 Shizuku MediaProjection（App 进程内 AudioRecord）。
  * helper 必须 `su 1000` 起（uid0 被 audioflinger 拒）。
  * 调用方：必须先在非主线程调 start()（accept()/readLock 会阻塞）。
  */
@@ -50,46 +50,52 @@ class RootCaptureClient(
         } catch (_: Throwable) {}
     }
 
-    /** 阻塞读帧；调用方放 IO 线程。 */
+    /** 阻塞读帧；调用方放 IO 线程。自动选通道：root 优先，无 root 走 Shizuku，都没有再等外部 helper。 */
     fun start() {
         if (!running.compareAndSet(false, true)) return
         log("start: socket=$socketName usage=$usageArg")
         try {
-            // 1) Shizuku 就绪 → App 进程内 MediaProjection 采音（不经 socket、不需 root）
+            // 1) root 优先：su 可用就走 uid1000 helper（AudioMix）
+            if (hasRoot()) {
+                log("有 root → 走 root/socket helper 通道")
+                rootSocketLoop(launchHelper = true)
+                return
+            }
+            // 2) 无 root → Shizuku MediaProjection（App 进程内 AudioRecord）
             val shizuku = ShizukuPlaybackCapture(context, onPcmFrame) { msg -> log(msg) }
             if (shizuku.isReady()) {
-                log("走 Shizuku MediaProjection 采音")
+                log("无 root，Shizuku 就绪 → App 进程内 MediaProjection 采音")
                 try {
                     shizuku.run { running.get() }
                 } catch (e: Exception) {
                     if (running.get()) log("Shizuku 采音失败: $e")
-                } finally {
-                    stop()
                 }
                 return
             }
-            // 2) 回退 root/socket 通道
-            log("Shizuku 未就绪 → 回退 root/socket 通道")
-            val server = LocalServerSocket(socketName)
-            serverSocket = server
-            if (hasRoot()) {
-                log("有 root → 拉起 helper")
-                deployAndLaunchHelper()
-            } else {
-                log("无 root → 等外部 helper 连 socket=$socketName")
-            }
-            val client = server.accept()
-            log("helper 已连上 socket")
-            clientSocket = client
-            val decoder = PcmFrameDecoder(client.inputStream)
-            while (running.get()) {
-                val frame = decoder.readNextFrame() ?: break
-                onPcmFrame(frame)
-            }
+            // 3) 都没有 → 等外部 helper 手动连 socket（Termux su 1000 起）
+            log("root 未授权、Shizuku 未就绪 → 等外部 helper 连 socket=$socketName")
+            rootSocketLoop(launchHelper = false)
         } catch (e: Exception) {
             if (running.get()) log("采音通道异常: $e")
         } finally {
             stop()
+        }
+    }
+
+    private fun rootSocketLoop(launchHelper: Boolean) {
+        val server = LocalServerSocket(socketName)
+        serverSocket = server
+        if (launchHelper) {
+            deployAndLaunchHelper()
+            log("已拉起 helper，等 helper 连 socket=$socketName")
+        }
+        val client = server.accept()
+        log("helper 已连上 socket")
+        clientSocket = client
+        val decoder = PcmFrameDecoder(client.inputStream)
+        while (running.get()) {
+            val frame = decoder.readNextFrame() ?: break
+            onPcmFrame(frame)
         }
     }
 
