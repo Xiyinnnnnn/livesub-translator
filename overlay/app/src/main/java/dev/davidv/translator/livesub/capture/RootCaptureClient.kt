@@ -27,9 +27,12 @@ class RootCaptureClient(
         /** 只在主线程外调用（ProcessBuilder 阻塞）。 */
         fun hasRoot(): Boolean = try {
             val p = ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
-            val out = p.inputStream.bufferedReader().readText()
-            p.waitFor()
-            out.contains("uid=0")
+            if (!p.waitFor(4, java.util.concurrent.TimeUnit.SECONDS)) {
+                p.destroyForcibly()
+                false
+            } else {
+                p.inputStream.bufferedReader().readText().contains("uid=0")
+            }
         } catch (e: Exception) {
             false
         }
